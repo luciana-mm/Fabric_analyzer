@@ -243,7 +243,7 @@ export const ColorCapture = ({
       return;
     }
 
-    if (!colorCalibration.isLightCalibrated()) {
+    if (!isLightCalibrated && !colorCalibration.isLightCalibrated()) {
       toast.error("Calibre a luz primeiro!", {
         description: 'Clique em "Calibrar Luz" antes de capturar a cor',
       });
@@ -260,7 +260,6 @@ export const ColorCapture = ({
           const captured = await cameraCapture.captureRobustSample(1, 100, {
             ...captureAreaOptions,
             includeSamples: true,
-            pixelPuro: true,
           });
           if (captured?.rawSamples) {
             allRawSamples.push(...captured.rawSamples);
@@ -270,9 +269,10 @@ export const ColorCapture = ({
         COLOR_CAPTURE_SAMPLES,
         SAMPLE_INTERVAL_MS,
       );
-      if (result.success && result.correctedColor) {
-        const hex = rgbToHex(result.correctedColor);
-        const rgb8Bit = rgbToRgb8Bit(result.correctedColor);
+      if (result.success && (result.correctedColor || result.fabricColor)) {
+        const targetColor = result.correctedColor ?? result.fabricColor!;
+        const hex = rgbToHex(targetColor);
+        const rgb8Bit = rgbToRgb8Bit(targetColor);
 
         setDisplayColor({ hex, rgb: rgb8Bit });
         setCapturedRawSamples(allRawSamples);
