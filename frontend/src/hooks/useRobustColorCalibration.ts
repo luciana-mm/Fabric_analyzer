@@ -208,10 +208,7 @@ export function useRobustColorCalibration(): UseRobustColorCalibrationReturn {
       correctedColor: RgbColor | null;
       qualityMetrics: ColorQualityMetrics | null;
     }> => {
-      if (!state.lightCalibrationData) {
-        setError('Calibração de luz não realizada. Execute a calibração primeiro.');
-        return { success: false, fabricColor: null, correctedColor: null, qualityMetrics: null };
-      }
+      const lightReference = state.lightCalibrationData?.referenceRgbNormalized;
 
       setState((prev) => ({
         ...prev,
@@ -263,11 +260,10 @@ export function useRobustColorCalibration(): UseRobustColorCalibrationReturn {
         // Calculate robust mean
         const fabricColor = calculateRobustColorMean(cleanSamples);
 
-        // Apply color correction using light calibration
-        const correctedColor = applyColorCorrection(
-          fabricColor,
-          state.lightCalibrationData.referenceRgbNormalized,
-        );
+        // Apply color correction using light calibration when available
+        const correctedColor = lightReference
+          ? applyColorCorrection(fabricColor, lightReference)
+          : fabricColor;
 
         setProgress(80, 'Calculando qualidade...');
 
