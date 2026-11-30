@@ -189,8 +189,9 @@ export function calculateLightVariation(luminances: number[]): number {
 }
 
 /**
- * Apply color correction using white reference
- * This compensates for lighting variations
+ * Apply color correction using ambient light reference.
+ * Normalizes by the reference luminance to compensate for brightness variations
+ * while preserving the true chromaticity of the fabric under baseline lighting.
  */
 export function applyColorCorrection(rawColor: RgbColor, whiteReference: RgbColor): RgbColor {
   if (whiteReference.r < 0.01 || whiteReference.g < 0.01 || whiteReference.b < 0.01) {
@@ -198,22 +199,29 @@ export function applyColorCorrection(rawColor: RgbColor, whiteReference: RgbColo
     return rawColor;
   }
 
-  const correctedR = Math.min(1, rawColor.r / whiteReference.r);
-  const correctedG = Math.min(1, rawColor.g / whiteReference.g);
-  const correctedB = Math.min(1, rawColor.b / whiteReference.b);
-
-  const corrected: RgbColor = { r: correctedR, g: correctedG, b: correctedB };
-
-  // Prevent over-correction with blending
-  const correctionMagnitude = calculateColorDistance(rawColor, corrected);
-  if (correctionMagnitude > 0.4) {
-    const blendFactor = 0.4 / correctionMagnitude;
-    return {
-      r: rawColor.r + (corrected.r - rawColor.r) * blendFactor,
-      g: rawColor.g + (corrected.g - rawColor.g) * blendFactor,
-      b: rawColor.b + (corrected.b - rawColor.b) * blendFactor,
-    };
+  const rawLuminance = calculateLuminance(rawColor);
+  const refLuminance = calculateLuminance(whiteReference);
+  if (refLuminance < 0.01 || rawLuminance < 0.005) {
+    return rawColor;
   }
+
+  // When rawColor matches the baseline reference illumination, no shift is needed
+  const distanceToRef = calculateColorDistance(rawColor, whiteReference);
+  if (distanceToRef < 0.08) {
+    return rawColor;
+  }
+
+  // Compensate only for slight channel imbalance relative to the reference mean
+  const refMean = (whiteReference.r + whiteReference.g + whiteReference.b) / 3;
+  const gainR = refMean / whiteReference.r;
+  const gainG = refMean / whiteReference.g;
+  const gainB = refMean / whiteReference.b;
+
+  const corrected: RgbColor = {
+    r: Math.max(0, Math.min(1, rawColor.r * (1 + (gainR - 1) * 0.25))),
+    g: Math.max(0, Math.min(1, rawColor.g * (1 + (gainG - 1) * 0.25))),
+    b: Math.max(0, Math.min(1, rawColor.b * (1 + (gainB - 1) * 0.25))),
+  };
 
   return corrected;
 }
