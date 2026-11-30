@@ -24,7 +24,7 @@ import {
   defaultSystemConfig,
   getSystemFlowState,
 } from "@/lib/systemConfig";
-import { evaluateColorMatch } from "@/utils/calibrationUtils";
+import { applyColorCorrection, evaluateColorMatch } from "@/utils/calibrationUtils";
 import { rgb8BitToNormalized, rgbToHex } from "@/utils/colorSpaceConversion";
 import { getCameraProxyUrl } from "@/lib/camera-proxy";
 
@@ -368,12 +368,17 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
       }
       const { rgb: rgbSample } = captured;
 
-      const measured = rgb8BitToNormalized(rgbSample);
-      const reference = {
-        r: config.referenceColorRgb.r / 255,
-        g: config.referenceColorRgb.g / 255,
-        b: config.referenceColorRgb.b / 255,
-      };
+      const rawMeasured = rgb8BitToNormalized(rgbSample);
+      const hasAmbientReference =
+        config.ambientLightConfigured &&
+        (config.ambientLightReferenceRgb.r > 0 ||
+          config.ambientLightReferenceRgb.g > 0 ||
+          config.ambientLightReferenceRgb.b > 0);
+      const ambientReference = rgb8BitToNormalized(config.ambientLightReferenceRgb);
+      const measured = hasAmbientReference
+        ? applyColorCorrection(rawMeasured, ambientReference)
+        : rawMeasured;
+      const reference = rgb8BitToNormalized(config.referenceColorRgb);
 
       const evaluation = evaluateColorMatch(measured, reference, config.deltaE);
       const precision = Math.max(0, Math.min(100, 100 - evaluation.deltaE * 2));
