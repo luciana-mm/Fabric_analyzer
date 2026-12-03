@@ -298,6 +298,16 @@ class ColorDetector(BaseDetector):
         self._kernel_ellipse_3x3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self._kernel_ellipse_7x7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
 
+    @staticmethod
+    def _caixas_proximas(
+        box_a: Tuple[int, int, int, int],
+        box_b: Tuple[int, int, int, int],
+        gap_max: float,
+    ) -> bool:
+        dx = max(0, max(box_a[0], box_b[0]) - min(box_a[2], box_b[2]))
+        dy = max(0, max(box_a[1], box_b[1]) - min(box_a[3], box_b[3]))
+        return float(np.hypot(dx, dy)) < gap_max
+
     def _fundir_deteccoes_proximas(
         self,
         items: List[Tuple[Tuple[int, int], Tuple[int, int, int, int], float, str, float]],
@@ -329,7 +339,9 @@ class ColorDetector(BaseDetector):
                         continue
                     for k in grupo_idx:
                         dist = np.hypot(items[j][0][0] - items[k][0][0], items[j][0][1] - items[k][0][1])
-                        if dist < distancia_max_fusao:
+                        if dist < distancia_max_fusao or self._caixas_proximas(
+                            items[j][1], items[k][1], distancia_max_fusao * 0.5
+                        ):
                             grupo_idx.append(j)
                             usados[j] = True
                             mudou = True
