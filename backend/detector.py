@@ -296,6 +296,7 @@ class ColorDetector(BaseDetector):
         self.area_maxima_relativa_roi = area_maxima_relativa_roi
         # Kernel morfológico pré-alocado para evitar recriação a cada frame
         self._kernel_ellipse_3x3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        self._kernel_ellipse_7x7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
 
     def _fundir_deteccoes_proximas(
         self,
@@ -562,6 +563,7 @@ class ColorDetector(BaseDetector):
             mask = mask_intensidade
 
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self._kernel_ellipse_3x3, iterations=1)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self._kernel_ellipse_7x7, iterations=1)
         mask = cv2.dilate(mask, self._kernel_ellipse_3x3, iterations=1)
         mask = self._preencher_buracos(mask)
 
