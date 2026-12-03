@@ -347,3 +347,52 @@ def update_dvr_device_status(dvr_id: str, status: str) -> bool:
         return False
     finally:
         conn.close()
+
+
+def get_dvr_password_from_db(dvr_id: str = "", host: str = "", port: int = 554) -> str:
+    """
+    Busca diretamente na tabela `public.dvr_devices` a senha real do DVR pelo UUID ou host:port.
+    Evita que o backend envie senha vazia para câmeras Hikvision/Intelbras antes da sincronização
+    em memória do monitor, prevenindo bloqueio por tentativas inválidas (Illegal Login Lock).
+    """
+    ignored = ("configured", "configured_in_env", "none", "null", "****")
+    conn = get_db_connection()
+    if conn is None:
+        return ""
+
+    try:
+        with conn.cursor() as cur:
+            if _is_valid_uuid(dvr_id):
+                cur.execute(
+                    "SELECT password_encrypted FROM public.dvr_devices WHERE id = %s::uuid LIMIT 1;",
+                    (dvr_id,),
+                )
+                row: Any = cur.fetchone()
+                if row and row.get("password_encrypted"):
+                    pwd = str(row["password_encrypted"]).strip()
+                    if pwd and pwd.lower() not in ignored:
+                        return pwd
+
+            if host:
+                cur.execute(
+                    """
+                    SELECT password_encrypted
+                      FROM public.dvr_devices
+                     WHERE host = %s AND rtsp_port = %s
+                     ORDER BY updated_at DESC NULLS LAST
+                     LIMIT 1;
+                    """,
+                    (host, int(port)),
+                )
+                row = cur.fetchone()
+                if row and row.get("password_encrypted"):
+                    pwd = str(row["password_encrypted"]).strip()
+                    if pwd and pwd.lower() not in ignored:
+                        return pwd
+    except Exception as exc:
+        _log.warning("Falha ao consultar senha do DVR (%s / %s:%s) no PostgreSQL: %s", dvr_id, host, port, exc)
+    finally:
+        conn.close()
+
+    return ""
+
