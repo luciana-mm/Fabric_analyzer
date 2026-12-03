@@ -364,7 +364,7 @@ class ColorDetector(BaseDetector):
         fundo = cv2.medianBlur(gray_roi, 41)
         diff = cv2.absdiff(gray_roi, fundo)
         diff = cv2.GaussianBlur(diff, (3, 3), 0)
-        _, mask = cv2.threshold(diff, 16, 255, cv2.THRESH_BINARY)
+        _, mask = cv2.threshold(diff, 22, 255, cv2.THRESH_BINARY)
         return mask, diff
 
     @staticmethod
@@ -509,7 +509,7 @@ class ColorDetector(BaseDetector):
         else:
             label = "furo"
 
-        ratio = max(int_peak / 16.0, cor_peak / max(limiar_cor, 1.0))
+        ratio = max(int_peak / 22.0, cor_peak / max(limiar_cor, 1.0))
         confidence = min(0.99, max(0.65, 0.55 + (ratio - 1.0) * 0.25))
         return label, confidence
 
@@ -591,7 +591,7 @@ class ColorDetector(BaseDetector):
 
             int_patch = diff_int[y : y + h, x : x + w]
             cor_patch = diff_cor[y : y + h, x : x + w]
-            int_peak = float(np.max(int_patch)) if int_patch.size > 0 else 16.0
+            int_peak = float(np.max(int_patch)) if int_patch.size > 0 else 22.0
             cor_peak = float(np.max(cor_patch)) if cor_patch.size > 0 else 0.0
 
             label, conf = self._classificar_defeito(
