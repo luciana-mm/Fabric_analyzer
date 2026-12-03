@@ -15,7 +15,7 @@ import { CameraControlsBar } from "./CameraControlsBar";
 import { RgbScreen } from "./RgbScreen";
 import { useCameraRobustCapture } from "@/hooks/useCameraRobustCapture";
 import { useRobustColorCalibration } from "@/hooks/useRobustColorCalibration";
-import { defaultSystemConfig } from "@/lib/systemConfig";
+import { defaultSystemConfig, type SamplePointsValue } from "@/lib/systemConfig";
 import { getCameraProxyUrl } from "@/lib/camera-proxy";
 
 interface ColorCaptureProps {
@@ -28,6 +28,11 @@ interface ColorCaptureProps {
   };
   initialLightCalibrated: boolean;
   initialColorConfigured?: boolean;
+  initialAmbientLightReferenceRgb?: {
+    r: number;
+    g: number;
+    b: number;
+  };
   onSave: (value: {
     referenceColorHex: string;
     referenceColorRgb: {
@@ -47,6 +52,7 @@ interface ColorCaptureProps {
   }) => void;
   initialSampleAreaWidthPercent?: number;
   initialSampleAreaHeightPercent?: number;
+  samplePoints?: SamplePointsValue;
   estampado?: boolean;
 }
 
@@ -69,9 +75,11 @@ export const ColorCapture = ({
   initialColorRgb,
   initialLightCalibrated,
   initialColorConfigured = false,
+  initialAmbientLightReferenceRgb,
   onSave,
   initialSampleAreaWidthPercent = defaultSystemConfig.sampleAreaWidthPercent,
   initialSampleAreaHeightPercent = defaultSystemConfig.sampleAreaHeightPercent,
+  samplePoints = defaultSystemConfig.samplePoints,
   estampado = false,
 }: ColorCaptureProps) => {
   const [displayColor, setDisplayColor] = useState({
@@ -132,6 +140,7 @@ export const ColorCapture = ({
   const captureAreaOptions = {
     areaWidthPercent: captureAreaWidth,
     areaHeightPercent: captureAreaHeight,
+    samplePoints,
   };
 
   const handleCalibrateLight = async () => {
@@ -252,6 +261,9 @@ export const ColorCapture = ({
     const allRawSamples: { r: number; g: number; b: number }[] = [];
 
     try {
+      const fallbackLightReference = initialLightCalibrated
+        ? initialAmbientLightReferenceRgb
+        : undefined;
       const result = await colorCalibration.startColorCapture(
         async (sampleIndex, totalSamples) => {
           toast.loading(`Capturando amostra ${sampleIndex + 1}/${totalSamples}...`, {
@@ -268,6 +280,7 @@ export const ColorCapture = ({
         },
         COLOR_CAPTURE_SAMPLES,
         SAMPLE_INTERVAL_MS,
+        fallbackLightReference,
       );
       if (result.success && (result.correctedColor || result.fabricColor)) {
         const targetColor = result.correctedColor ?? result.fabricColor!;
