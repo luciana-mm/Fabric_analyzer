@@ -21,12 +21,14 @@ except ImportError:
 
 try:
     from db import (
+        get_dvr_password_from_db,
         get_runtime_setting,
         set_operator_active_camera,
         set_runtime_setting,
     )
 except ImportError:
     from backend.db import (
+        get_dvr_password_from_db,
         get_runtime_setting,
         set_operator_active_camera,
         set_runtime_setting,
@@ -361,6 +363,9 @@ def resolve_dvr_password(dvr_id: str, host: str, port: int, brand: str = "") -> 
     pwd = stream_session_manager.resolve_device_password(dvr_id, host, port)
     if pwd:
         return pwd
+    db_pwd = get_dvr_password_from_db(dvr_id, host, port)
+    if db_pwd:
+        return db_pwd
     if brand.lower() == "droidcam":
         return ""
     if CAMERA_PASSWORD and str(CAMERA_PASSWORD).lower() not in ("configured", "none", "null"):
