@@ -39,6 +39,7 @@ export interface UseRobustColorCalibrationReturn extends RobustCalibrationState 
     onSampleCapture: (sampleIndex: number, totalSamples: number) => Promise<RgbColor8Bit | null>,
     captureCount?: number,
     captureInterval?: number,
+    fallbackLightReferenceRgb?: RgbColor8Bit | null,
   ) => Promise<{
     success: boolean;
     fabricColor: RgbColor | null;
@@ -202,13 +203,21 @@ export function useRobustColorCalibration(): UseRobustColorCalibrationReturn {
       onSampleCapture: (sampleIndex: number, totalSamples: number) => Promise<RgbColor8Bit | null>,
       captureCount: number = DEFAULT_COLOR_CAPTURE_COUNT,
       captureInterval: number = DEFAULT_COLOR_CAPTURE_INTERVAL,
+      fallbackLightReferenceRgb?: RgbColor8Bit | null,
     ): Promise<{
       success: boolean;
       fabricColor: RgbColor | null;
       correctedColor: RgbColor | null;
       qualityMetrics: ColorQualityMetrics | null;
     }> => {
-      const lightReference = state.lightCalibrationData?.referenceRgbNormalized;
+      const hasFallbackLightReference =
+        fallbackLightReferenceRgb != null &&
+        (fallbackLightReferenceRgb.r > 0 ||
+          fallbackLightReferenceRgb.g > 0 ||
+          fallbackLightReferenceRgb.b > 0);
+      const lightReference =
+        state.lightCalibrationData?.referenceRgbNormalized ??
+        (hasFallbackLightReference ? rgb8BitToNormalized(fallbackLightReferenceRgb) : undefined);
 
       setState((prev) => ({
         ...prev,
