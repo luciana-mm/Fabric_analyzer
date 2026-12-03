@@ -278,7 +278,7 @@ class ColorDetector(BaseDetector):
         area_max_mancha: int = 200000,
         solidez_minima: float = 0.55,
         proporcao_maxima: float = 3.2,
-        limiar_cor_ab: float = 9.0,
+        limiar_cor_ab: float = 6.0,
         kernel_local_estampado: int = 51,
         limiar_cor_local_estampado: float = 12.0,
         area_maxima_relativa_roi: float = 0.35,
@@ -361,7 +361,8 @@ class ColorDetector(BaseDetector):
         return fused
 
     def _mask_intensidade(self, gray_roi: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        fundo = cv2.medianBlur(gray_roi, 41)
+        # Janela 61x61 preserva o miolo de manchas maiores enquanto normaliza a iluminacao local
+        fundo = cv2.medianBlur(gray_roi, 61)
         diff = cv2.absdiff(gray_roi, fundo)
         diff = cv2.GaussianBlur(diff, (3, 3), 0)
         _, mask = cv2.threshold(diff, 22, 255, cv2.THRESH_BINARY)
