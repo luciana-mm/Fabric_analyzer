@@ -273,8 +273,8 @@ class ColorDetector(BaseDetector):
         self,
         distancia_max_fusao: int = 40,
         area_min_pequena: int = 25,
-        area_max_pequena: int = 3000,
-        area_min_mancha: int = 3000,
+        area_max_pequena: int = 1000,
+        area_min_mancha: int = 1000,
         area_max_mancha: int = 200000,
         solidez_minima: float = 0.55,
         proporcao_maxima: float = 3.2,
@@ -518,7 +518,9 @@ class ColorDetector(BaseDetector):
             label = "tonalidade" if cor_peak > int_peak * 1.15 else "mancha"
         elif proporcao >= 2.2:
             label = "fio_puxado"
-        elif cor_peak >= limiar_cor * 1.35 and cor_peak > int_peak:
+        elif cor_peak >= limiar_cor * 1.15 or (
+            area >= 350 and int_peak >= 22.0 and cor_peak >= limiar_cor * 0.75
+        ):
             label = "mancha"
         else:
             label = "furo"
