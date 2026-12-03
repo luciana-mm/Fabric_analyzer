@@ -54,8 +54,10 @@ function ConfigCaptureColorContent() {
           initialColorRgb={config.referenceColorRgb}
           initialLightCalibrated={config.ambientLightConfigured}
           initialColorConfigured={config.colorConfigured}
+          initialAmbientLightReferenceRgb={config.ambientLightReferenceRgb}
           initialSampleAreaWidthPercent={config.sampleAreaWidthPercent}
           initialSampleAreaHeightPercent={config.sampleAreaHeightPercent}
+          samplePoints={config.samplePoints}
           estampado={config.estampado}
           onSave={async (payload) => {
             if (persistPatch) {
