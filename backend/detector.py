@@ -272,7 +272,7 @@ class ColorDetector(BaseDetector):
     def __init__(
         self,
         distancia_max_fusao: int = 40,
-        area_min_pequena: int = 65,
+        area_min_pequena: int = 25,
         area_max_pequena: int = 3000,
         area_min_mancha: int = 3000,
         area_max_mancha: int = 200000,
