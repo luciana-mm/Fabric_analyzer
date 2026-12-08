@@ -5,9 +5,11 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CameraPreview } from "@/components/CameraPreview";
+import { CameraControlsBar } from "@/components/CameraControlsBar";
 import { OperatorShell } from "@/components/OperatorShell";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSystemConfig } from "@/hooks/useOperatorSystemConfig";
+import { getCameraProxyUrl } from "@/lib/camera-proxy";
 import {
   defaultSystemConfig,
   getStartBlockedDescriptionFromFlow,
@@ -55,6 +57,11 @@ const StartAnalysis = () => {
   const handleFinishAnalysis = async () => {
     hasFinishedAnalysis.current = true;
     setIsFinishing(true);
+
+    if (systemConfig.estampado) {
+      fetch(`${getCameraProxyUrl()}/clear-pattern`, { method: "POST" }).catch(() => {});
+    }
+    fetch(`${getCameraProxyUrl()}/reset-count`, { method: "POST" }).catch(() => {});
 
     await persistPatch(defaultSystemConfig);
     await setActiveView("home");
@@ -111,7 +118,7 @@ const StartAnalysis = () => {
             className="relative min-h-[55vh] w-full max-h-[75vh] overflow-hidden bg-stone-950"
             imageClassName="max-h-[75vh] w-full bg-stone-950 object-contain"
             fallbackMessage="O servidor local da câmera não respondeu."
-            streamPath={`/stream-analyzed.mjpg?w=${systemConfig.sampleAreaWidthPercent}&h=${systemConfig.sampleAreaHeightPercent}&estampado=${systemConfig.estampado}`}
+            streamPath={`/stream-analyzed.mjpg?w=${systemConfig.sampleAreaWidthPercent}&h=${systemConfig.sampleAreaHeightPercent}&estampado=${systemConfig.estampado}&anomalib_threshold_mult=${systemConfig.anomalibThresholdMult}`}
             overlay={
               <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
@@ -120,6 +127,8 @@ const StartAnalysis = () => {
             }
           />
         </div>
+
+        <CameraControlsBar />
       </div>
     </OperatorShell>
   );

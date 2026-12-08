@@ -8,7 +8,8 @@ import { OperatorShell } from "@/components/OperatorShell";
 import { DeltaE } from "@/components/DeltaE";
 import { useAuth } from "@/hooks/useAuth";
 import { useOperatorSystemConfig } from "@/hooks/useOperatorSystemConfig";
-import { getSystemFlowState, type DeltaEValue } from "@/lib/systemConfig";
+import { getCameraProxyUrl } from "@/lib/camera-proxy";
+import { deltaEToAnomalibMult, getSystemFlowState, type DeltaEValue } from "@/lib/systemConfig";
 
 function ConfigDeltaEContent() {
   const router = useRouter();
@@ -35,21 +36,46 @@ function ConfigDeltaEContent() {
             Voltar
           </button>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">
-            Tolerância Delta E
+            {config.estampado ? "Sensibilidade Anomalib" : "Tolerância Delta E"}
           </h2>
           <p className="text-xs text-stone-500">
-            Quanto menor o valor, mais rigorosa a aprovação de cor.
+            {config.estampado
+              ? "Calibre o multiplicador do limiar de anomalia para o padrão estampado."
+              : "Quanto menor o valor, mais rigorosa a aprovação de cor."}
           </p>
         </div>
 
         <DeltaE
           onBack={() => router.push("/painel/config")}
           initialDelta={config.deltaE as DeltaEValue}
-          onSave={async (value) => {
+          initialAnomalibMult={config.anomalibThresholdMult}
+          estampado={config.estampado}
+          onSave={async (value, anomalibMult) => {
+            const mult = anomalibMult ?? deltaEToAnomalibMult(value);
             if (persistPatch) {
-              await persistPatch({ deltaE: value, deltaConfigured: true });
+              await persistPatch({
+                deltaE: value,
+                anomalibThresholdMult: mult,
+                deltaConfigured: true,
+              });
             }
-            toast.success("Tolerância Delta E salva");
+            if (config.estampado) {
+              fetch(`${getCameraProxyUrl()}/detector-config`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  w: config.sampleAreaWidthPercent,
+                  h: config.sampleAreaHeightPercent,
+                  estampado: true,
+                  anomalib_threshold_mult: mult,
+                }),
+              }).catch(() => {});
+            }
+            toast.success(
+              config.estampado
+                ? `Sensibilidade Anomalib salva (${mult.toFixed(2)}×)`
+                : "Tolerância Delta E salva",
+            );
           }}
         />
       </div>

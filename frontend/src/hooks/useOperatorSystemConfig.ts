@@ -49,6 +49,7 @@ const rowToSystemConfig = (row: OperatorConfigRow, localConfig: SystemConfig): S
     systemStep: row.system_step ?? localConfig.systemStep,
     activeTissueCode: row.active_tissue_code ?? localConfig.activeTissueCode,
     deltaE: row.delta_e as SystemConfig["deltaE"],
+    anomalibThresholdMult: localConfig.anomalibThresholdMult,
     samplePoints: row.sample_points as SystemConfig["samplePoints"],
     sampleAreaWidthPercent: row.sample_area_width_percent,
     sampleAreaHeightPercent: row.sample_area_height_percent,

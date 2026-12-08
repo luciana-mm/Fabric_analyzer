@@ -31,6 +31,7 @@ export interface UseCameraRobustCaptureReturn extends CameraRobustCaptureState {
       samplePoints?: 4 | 9 | 18;
       includeSamples?: boolean;
       pixelPuro?: boolean;
+      fullAreaMean?: boolean;
     },
   ) => Promise<{ rgb: RgbColor8Bit; rawSamples: RgbColor8Bit[] } | null>;
 }
@@ -56,6 +57,7 @@ export function useCameraRobustCapture(): UseCameraRobustCaptureReturn {
         samplePoints?: 4 | 9 | 18;
         includeSamples?: boolean;
         pixelPuro?: boolean;
+        fullAreaMean?: boolean;
       },
     ): Promise<{ rgb: RgbColor8Bit; rawSamples: RgbColor8Bit[] } | null> => {
       setState((prev) => ({
@@ -84,6 +86,9 @@ export function useCameraRobustCapture(): UseCameraRobustCaptureReturn {
         }
         if (options?.pixelPuro) {
           query.set("pixel_puro", "true");
+        }
+        if (options?.fullAreaMean) {
+          query.set("full_area_mean", "true");
         }
         const response = await fetch(
           `${getCameraProxyUrl()}/capture-robust-sample?${query.toString()}`,

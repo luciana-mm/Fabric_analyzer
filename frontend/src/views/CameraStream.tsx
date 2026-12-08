@@ -3,6 +3,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { CameraPreview } from "@/components/CameraPreview";
+import { CameraControlsBar } from "@/components/CameraControlsBar";
 import { OperatorShell } from "@/components/OperatorShell";
 
 const CameraStream = () => {
@@ -43,6 +44,8 @@ const CameraStream = () => {
             fallbackMessage="O servidor local da câmera (camera-proxy :8090) não respondeu."
           />
         </div>
+
+        <CameraControlsBar />
       </div>
     </OperatorShell>
   );

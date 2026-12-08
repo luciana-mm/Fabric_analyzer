@@ -225,11 +225,29 @@ def resolve_detector_for_config(estampado: bool) -> BaseDetector:
     return classic_detector
 
 
+def apply_digital_zoom(frame: np.ndarray, zoom_level: float) -> np.ndarray:
+    """Aplica zoom digital centralizado preservando as dimensões originais do frame."""
+    if frame is None or frame.size == 0 or zoom_level <= 1.01:
+        return frame
+    zoom = min(3.0, max(1.0, float(zoom_level)))
+    fh, fw = frame.shape[:2]
+    crop_w = max(32, int(round(fw / zoom)))
+    crop_h = max(32, int(round(fh / zoom)))
+    zx0 = max(0, (fw - crop_w) // 2)
+    zy0 = max(0, (fh - crop_h) // 2)
+    cropped = frame[zy0 : zy0 + crop_h, zx0 : zx0 + crop_w]
+    if cropped.size == 0:
+        return frame
+    return cv2.resize(cropped, (fw, fh), interpolation=cv2.INTER_LINEAR)
+
+
 def decode_latest_frame() -> np.ndarray:
     frame = camera_state.get_bgr_frame()
     if frame is None:
         raise HTTPException(status_code=503, detail="Nenhum frame disponivel no momento")
-    return frame
+    with detector_lock:
+        zoom_level = float(getattr(current_detector_config, "digital_zoom", 1.0) or 1.0)
+    return apply_digital_zoom(frame, zoom_level)
 
 
 def pipeline_worker() -> None:
@@ -254,6 +272,10 @@ def pipeline_worker() -> None:
                 )
                 active_detector = resolve_detector_for_config(bool(config_dict.get("estampado", False)))
 
+            zoom_level = float(config_dict.get("digital_zoom") or 1.0)
+            if zoom_level > 1.01:
+                frame = apply_digital_zoom(frame, zoom_level)
+
             w_pct = config_dict.get("w", 60)
             h_pct = config_dict.get("h", 50)
             h_frame, w_frame = frame.shape[:2]
@@ -274,6 +296,13 @@ def pipeline_worker() -> None:
                         config_dict["ref_b"] = saved_ref_b
 
                 detections = active_detector.detect(roi, config_dict)
+
+                base_frame = frame
+                if config_dict.get("mostrar_heatmap", False) and hasattr(
+                    active_detector, "render_heatmap_overlay"
+                ):
+                    base_frame = frame.copy()
+                    base_frame[y_inicio:y_fim, x_inicio:x_fim] = active_detector.render_heatmap_overlay(roi)
 
                 fixed_abs_detections = []
                 for det in detections:
@@ -300,9 +329,9 @@ def pipeline_worker() -> None:
                 else:
                     linha_pos_abs = x_inicio + int(largura * (config_dict.get("linha_posicao_percent", 50) / 100.0))
 
-                ativos = global_tracker.update(fixed_abs_detections, linha_pos_abs)
+                ativos = global_tracker.update(fixed_abs_detections, linha_pos_abs, frame=frame)
                 processed_frame = Visualizer.draw_results(
-                    frame, config_dict, ativos, fixed_abs_detections, x_inicio, y_inicio, x_fim, y_fim
+                    base_frame, config_dict, ativos, fixed_abs_detections, x_inicio, y_inicio, x_fim, y_fim
                 )
             else:
                 processed_frame = Visualizer.draw_results(

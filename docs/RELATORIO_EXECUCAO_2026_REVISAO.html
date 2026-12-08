@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Relatório de Execução - Meta-Classificador de Tecidos (Atualização 2026)</title>
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 11pt;
+      line-height: 1.5;
+      color: #111111;
+      max-width: 820px;
+      margin: 40px auto;
+      padding: 0 24px;
+    }
+    h1, h2, h3, h4 {
+      color: #111111;
+      margin-top: 20px;
+      margin-bottom: 8px;
+    }
+    h1 { font-size: 18pt; text-align: center; }
+    h2 { font-size: 13pt; border-bottom: 1px solid #cccccc; padding-bottom: 4px; }
+    h3 { font-size: 11.5pt; }
+    h4 { font-size: 11pt; }
+    p { margin: 8px 0; text-align: justify; }
+    ul { margin: 6px 0 12px 24px; }
+    li { margin: 4px 0; }
+    .novo {
+      background-color: #fbcfe8;
+    }
+    .imagem {
+      background-color: #fecaca;
+      border: 1px dashed #dc2626;
+      padding: 10px 14px;
+      margin: 12px 0;
+      font-weight: bold;
+    }
+    .legenda {
+      font-weight: normal;
+      font-style: italic;
+      display: block;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <p><strong>Relatório de Trabalho</strong></p>
+
+  <h1>RELATÓRIO DE EXECUÇÃO</h1>
+  <p>
+    <strong>Projeto:</strong> Meta-Classificador de Tecidos<br />
+    <strong>Proponente:</strong> FUCRI – Fundação Educacional de Criciúma / UNESC<br />
+    <strong>Período de execução:</strong> 28/12/2023 até 27/12/2025
+    <span class="novo">(com atualização e consolidação tecnológica em 2026 – Plataforma Web)</span><br />
+    <strong>Valor do recurso:</strong> R$ 399.990,99
+  </p>
+
+  <hr />
+
+  <h2>1. Introdução e Contextualização</h2>
+  <p>
+    A indústria têxtil do Sul de Santa Catarina enfrenta desafios significativos relacionados à padronização de cores, variabilidade de tonalidades entre lotes de produção, dependência de avaliação visual humana e perdas decorrentes de classificações imprecisas. A análise manual de cor, tradicionalmente realizada por operadores especializados, está sujeita à subjetividade, fadiga, condições ambientais e diferentes percepções individuais, impactando diretamente os processos de controle de qualidade.
+  </p>
+  <p>
+    Nesse contexto, soluções baseadas em inteligência artificial e sistemas de leitura óptica surgem como alternativas capazes de elevar a precisão e padronização da análise colorimétrica. O presente relatório apresenta o desenvolvimento e os resultados parciais obtidos até o momento.
+  </p>
+  <p>
+    <span class="novo">
+      Em continuidade ao trabalho executado em 2025 com dispositivos de realidade mista (HoloLens 2), neste ano de 2026 toda a lógica de leitura óptica, calibração e classificação colorimétrica originalmente embarcada nos óculos foi transposta e expandida para uma plataforma Web industrial multiusuário, permitindo operação direta em navegadores conectados a câmeras de bancada e sistemas de CFTV/DVR.
+    </span>
+  </p>
+
+  <h2>2. Objeto</h2>
+  <p>
+    Desenvolver uma solução de Inteligência Artificial integrada a um sistema de leitura óptica para identificação e classificação de tecidos por tonalidade de cor, com aplicação em processos automatizados de controle de qualidade na indústria têxtil.
+  </p>
+  <p>
+    <span class="novo">
+      Na evolução realizada em 2026, o objeto passou a contemplar também a disponibilização integral dessa inteligência em ambiente Web (Estação do Operador e Painel do Gestor), incorporando detecção de defeitos físicos e anomalias em tecidos lisos e estampados, calibração assistida de luz ambiente, integração multi-fabricante com DVRs/CFTV e rastreabilidade completa de lotes em banco de dados.
+    </span>
+  </p>
+
+  <h2>3. Público-Alvo e Beneficiários</h2>
+  <ul>
+    <li>Indústrias têxteis e de confecção</li>
+    <li>Profissionais técnicos responsáveis pelo controle de qualidade</li>
+    <li>Engenheiros de produção</li>
+    <li><span class="novo">Operadores de linha de inspeção em bancada e gestores industriais de qualidade</span></li>
+  </ul>
+
+  <h2>4. Metodologia de Execução</h2>
+  <p>O projeto foi executado em fases estruturadas, conforme a seguir:</p>
+
+  <h3>4.1 Pesquisa Colorimétrica e Modelagem Conceitual</h3>
+  <p>A equipe realizou estudos sobre:</p>
+  <ul>
+    <li>Espaço de cor CIELAB;</li>
+    <li>Diferenças de cor ΔE;</li>
+    <li>Métrica CIEDE2000.</li>
+  </ul>
+  <p>
+    Essas referências fundamentaram os algoritmos da solução.
+    <span class="novo">
+      Em 2026, a modelagem foi ampliada com filtragem estatística de amostras (remoção de outliers), calibração de iluminação ambiente (referência D65) e adoção de aprendizado de anomalias (Anomalib / PatchCore) para inspeção de tecidos estampados ou detalhados.
+    </span>
+  </p>
+
+  <h3>4.2 Desenvolvimento do Ambiente e Arquitetura</h3>
+  <p>Foi estruturado o ambiente de desenvolvimento, definindo:</p>
+  <ul>
+    <li>módulos de captura óptica,</li>
+    <li>rotinas de processamento,</li>
+    <li>interface interativa,</li>
+    <li>fluxos estruturais do sistema.</li>
+  </ul>
+  <p>
+    <span class="novo">
+      Na etapa de 2026, a lógica originalmente construída para os óculos foi migrada para uma arquitetura Web containerizada via Docker Compose em três camadas:
+    </span>
+  </p>
+  <ul>
+    <li><span class="novo"><strong>Frontend Web (Next.js / React / TypeScript):</strong> interfaces separadas por perfil de acesso (Estação do Operador e Painel do Gestor), com design editorial claro voltado ao uso contínuo em chão de fábrica e escritório;</span></li>
+    <li><span class="novo"><strong>Backend de Visão Computacional e Streaming (Python / FastAPI):</strong> processamento com OpenCV + CIEDE2000 para tecidos lisos e peças confeccionadas, Anomalib (PatchCore) para tecidos estampados, streaming MJPEG em tempo real com IA Overlay e adaptadores CFTV/DVR (Hikvision, Intelbras, Dahua, ONVIF, RTSP genérico, DroidCam e Simulador Mock);</span></li>
+    <li><span class="novo"><strong>Banco de Dados Relacional (PostgreSQL):</strong> persistência de usuários, configurações da estação, registros de inspeções por lote, dispositivos DVR e câmeras vinculadas.</span></li>
+  </ul>
+
+  <div class="imagem">
+    [INSERIR IMAGEM 01 – Diagrama ou visão geral da arquitetura Web 2026 (Next.js + FastAPI + PostgreSQL + Câmeras/DVR)]
+    <span class="legenda">Legenda sugerida: Arquitetura Web containerizada do Meta-Classificador de Tecidos (evolução 2026).</span>
+  </div>
+
+  <h3>4.3 Construção e Evolução do Protótipo Operacional</h3>
+  <p>As atividades envolveram:</p>
+  <ul>
+    <li>criação de rotinas internas,</li>
+    <li>depuração de código,</li>
+    <li>desenvolvimento incremental da interface,</li>
+    <li>testes de compilação e integração.</li>
+  </ul>
+  <p>
+    <span class="novo">
+      Com a conversão da lógica dos óculos para o sistema Web em 2026, a operação passou a contar com:
+    </span>
+  </p>
+  <ul>
+    <li><span class="novo"><strong>Estação do Operador (fluxo guiado em etapas):</strong> definição do código do lote e tipo de tecido (liso/estampado), seleção da área de amostragem com 4, 9 ou 18 pontos, escolha da tolerância ΔE (Rigoroso 1.0, Padrão 2.0 ou Flexível 3.0), captura da cor padrão ou de 15 imagens de referência para estampa, calibração de luz ambiente com câmera ao vivo e bancada de análise (Rolo/Tecido contínua ou manual, e Peças Confeccionadas);</span></li>
+    <li><span class="novo"><strong>Painel do Gestor e Central CFTV/DVR:</strong> dashboard gerencial com KPIs por período, gestão de funcionários, descoberta automática de canais e monitoramento de saúde (circuit-breaker) de DVRs/câmeras, player em mosaico (1x1, 2x2 e 3x3) com alternância entre stream bruto e IA Overlay, histórico consolidado por lote e emissão de relatórios técnicos em PDF.</span></li>
+  </ul>
+
+  <h3>4.4 Testes Operacionais e Interação Óptica</h3>
+  <p>Foram realizados testes de:</p>
+  <ul>
+    <li>interação gestual,</li>
+    <li>rastreio óptico,</li>
+    <li>sensibilidade à iluminação,</li>
+    <li>resposta da interface.</li>
+  </ul>
+  <p>
+    <span class="novo">
+      Em 2026, os testes operacionais passaram a abranger também a estabilidade do streaming MJPEG e dos adaptadores DVR/RTSP, validação de similaridade da luz ambiente ao vivo, acurácia da contagem de defeitos em tempo real e suíte automatizada de testes (Vitest/ESLint/TypeScript no frontend e Pytest no backend).
+    </span>
+  </p>
+
+  <h3>4.5 Documentação Técnica</h3>
+  <p>Incluiu:</p>
+  <ul>
+    <li>manual de uso,</li>
+    <li>registros estruturados de testes,</li>
+    <li>Documentação de arquitetura e lógica do sistema <span class="novo">(atualizada em 2026 com a especificação de visão computacional OpenCV/Anomalib, endpoints FastAPI/Next.js e scripts do banco PostgreSQL).</span></li>
+  </ul>
+
+  <h2>5. Profissionais que participaram da execução no decorrer do projeto</h2>
+
+  <div class="imagem">
+    [MANTER FOTO ORIGINAL DO PROFISSIONAL CRISTIANO DAMIANI TOMASI]
+  </div>
+
+  <p>
+    <strong>Cristiano Damiani Tomasi</strong><br />
+    Gestão do projetos e Desenvolvimento de solução tecnológica<br />
+    http://lattes.cnpq.br/8331719795293278
+  </p>
+  <p>
+    Bacharel em Ciência da Computação e especialista em Gerenciamento de Projetos. CEO da Impacto Soluções, fábrica de software e parceira HPE em soluções de Inteligência Artificial. Atua como professor de graduação e pós-graduação nas áreas de Tecnologia da Informação, Gestão e Inovação. Com 28 anos de experiência, lidera projetos e squads de desenvolvimento de software, com ampla atuação em setores público e privado, abrangendo: Desenvolvimento de soluções WEB, Mobile, VR, MR e IA; Projetos de Dados &amp; Analytics voltados a sistemas corporativos e governamentais; Iniciativas de otimização de custos, escalabilidade e confiabilidade em ambientes críticos, sempre com foco em tecnologia estratégica para o negócio.
+  </p>
+
+  <p>
+    <strong>Sergio Coral</strong><br />
+    Arquiteto de Desenvolvimento de solução tecnológica
+  </p>
+  <p>
+    Possui graduação em Formação Pedagógica para Docência na Educação pela Universidade do Estado de Santa Catarina (2002) e em Ciências da Computação pela Universidade do Sul de Santa Catarina (1997), além de pós-graduação em Tecnologias Aplicadas à Educação pela Faculdade Bagozzi (2003). Atualmente, é professor na Universidade do Extremo Sul Catarinense (UNESC), atuando nas disciplinas de Estrutura de Dados, Arquitetura e Organização de Computadores, Sistemas Operacionais, Teoria da Computação e Introdução à Ciência da Computação. Coordena o projeto de extensão "Unesc Labs", cujo objetivo principal é conectar acadêmicos, academia e mercado por meio de laboratórios de inovação e tecnologia, proporcionando desafios e oportunidades ao longo da experiência formativa dos estudantes. Com ampla experiência nas áreas de programação e análise de sistemas computacionais, seu trabalho é voltado para a formação de profissionais capacitados a enfrentar os desafios tecnológicos contemporâneos, integrando teoria e prática de maneira inovadora.
+  </p>
+
+  <p>
+    <strong>Gustavo Kammer</strong><br />
+    Desenvolvimento de solução tecnológica
+  </p>
+  <p>
+    Atua na área de desenvolvimento de software com foco em front-end, utilizando tecnologias como Angular, TypeScript e Tailwind CSS. Dedica-se à criação e manutenção de interfaces web responsivas, priorizando usabilidade, desempenho e conformidade com boas práticas de engenharia de software. Participa de forma integrada nas etapas do ciclo de desenvolvimento, desde a análise de requisitos até a prototipação e implementação das soluções. Possui capacidade para elaborar mockups completos, aplicando princípios de design centrado no usuário para assegurar aderência às necessidades funcionais dos projetos. Mantém interesse especial em desenvolvimento front-end e mobile, incorporando fundamentos de UX para a construção de interfaces intuitivas e eficazes. Busca constante aprimoramento técnico: concluiu formação em Figma e iniciou estudos em Flutter, ampliando sua atuação em desenvolvimento multiplataforma. Paralelamente, desenvolve competências em backend, com conhecimentos em JavaScript, TypeScript, Go, Node.js (Express), Java, Python, além de experiência com bancos de dados como PostgreSQL, MySQL e MongoDB, o que lhe proporciona visão abrangente do processo de desenvolvimento de soluções de software.
+  </p>
+
+  <p>
+    <strong>Danieli Zeferino Mota</strong><br />
+    Estagiária
+  </p>
+  <p>
+    Acadêmica de Ciência da Computação pela UNESC, com experiência no desenvolvimento de soluções tecnológicas através do estágio realizado na Aditt/UNESC, onde atuou nos projetos de Classificação de Tecidos por Tonalidade em HoloLens 2 e no desenvolvimento de um sistema de Agendamento de Salas e Calendário Inteligente. Trabalhou com Unity, C#, MRTK e OpenXR, realizando implementação de funcionalidades, testes, integração e documentação técnica. Possui trajetória empreendedora desde 2019 na empresa ProAdesivos, onde atuou diretamente nas áreas de marketing digital, vendas, administrativo e produção. Em 2023, ampliou sua atuação profissional como autônoma na área de web design, criação de sites e landing pages, marketing digital, campanhas Meta Ads e Google Ads, atendendo uma base fixa de clientes mensais. Interessada nas áreas de Tecnologia, Desenvolvimento de sistemas e inovação.
+  </p>
+
+  <p>
+    <strong>Luca Montini Dalla Lana</strong><br />
+    Estagiário
+  </p>
+  <p>
+    Acadêmico de Ciência da Computação pela UNESC, com experiência no desenvolvimento de soluções tecnológicas através do estágio realizado na Aditt-CRIO. Atuou no projeto Meta Classificador de Tecidos, com foco em visão computacional e realidade mista para classificação automática de materiais. Trabalhou na implementação de algoritmos de análise colorimétrica e programação em Unity com aplicação de IA para otimização de fluxos de verificação e controle de qualidade. Possui trajetória profissional anterior na Vonshér Cosméticos, onde atuou como Líder de Produção. Foi responsável pela gestão dos setores de pesagem, manipulação e envase, organizando a rotina de trabalho e garantindo a eficiência operacional e o controle de qualidade da linha.
+  </p>
+
+  <h2>6. Atividades Realizadas por Meta</h2>
+  <p>
+    As atividades executadas ao longo do projeto seguiram o planejamento estabelecido no Termo de Fomento e foram distribuídas por Meta, conforme a organização institucional. Esta seção apresenta, de forma sistematizada, as ações desenvolvidas entre junho e outubro de 2025,
+    <span class="novo">bem como a evolução tecnológica realizada em 2026,</span>
+    com inserção de registros fotográficos nos pontos correspondentes.
+  </p>
+
+  <h3>6.1 Meta 2 – Desenvolvimento do Software de Classificação de Cores</h3>
+  <p>
+    A Meta 2 concentrou a maior parte do esforço técnico do projeto, incluindo pesquisa, programação, integração de sistemas, testes e evolução de protótipo. A seguir, são detalhadas as atividades por período, conforme os relatórios de execução.
+  </p>
+
+  <h4>6.1.1 Atividades de Junho e Julho de 2025</h4>
+  <p>Durante os meses de junho e julho, foram executadas as seguintes atividades:</p>
+  <ul>
+    <li>Coordenação das ações da equipe técnica envolvida no desenvolvimento;</li>
+    <li>Investigação e revisão dos modelos colorimétricos aplicáveis ao projeto;</li>
+    <li>Análises iniciais dos métodos de leitura óptica e inteligência artificial;</li>
+    <li>Estruturação do ambiente de desenvolvimento e organização dos arquivos-base;</li>
+    <li>Início da implementação dos primeiros módulos do software.</li>
+  </ul>
+  <p>Estas atividades representaram a base conceitual e estrutural necessária para o desenvolvimento do protótipo funcional.</p>
+
+  <h4>6.1.2 Atividades de Agosto de 2025</h4>
+  <p>No mês de agosto, foram observados avanços substanciais na construção da solução, incluindo:</p>
+  <ul>
+    <li>Evolução da estrutura do software dentro do ambiente Unity;</li>
+    <li>Implementação da lógica inicial de fluxo do sistema;</li>
+    <li>Integração com o dispositivo de leitura óptica adotado no projeto;</li>
+    <li>Realização de testes preliminares de operação e interação.</li>
+  </ul>
+  <p>Nesta fase, consolidou-se a base operacional que permitiu o início dos ciclos de teste posteriores.</p>
+
+  <h4>6.1.3 Atividades de Setembro de 2025</h4>
+  <p>O mês de setembro concentrou esforços voltados para o aprimoramento técnico, com as seguintes ações:</p>
+  <ul>
+    <li>Pesquisa aplicada sobre a influência de condições de luminosidade no processo de leitura;</li>
+    <li>Definição do fluxo base de análise e classificação;</li>
+    <li>Estudo de integração avançada entre software e sensoriamento;</li>
+    <li>Ajustes na interface e nos elementos estruturais do protótipo;</li>
+    <li>Continuidade da implementação de rotinas internas do algoritmo de classificação.</li>
+  </ul>
+  <p>Este período foi determinante para fortalecer a robustez técnica do sistema e preparar o ambiente para validações subsequentes.</p>
+
+  <h4>6.1.4 Atividades de Outubro de 2025</h4>
+  <p>Em outubro, as atividades foram orientadas especialmente para testes e aperfeiçoamentos, destacando:</p>
+  <ul>
+    <li>Execução de testes operacionais com o sistema de leitura óptica;</li>
+    <li>Consolidação do método de comparação colorimétrica;</li>
+    <li>Otimização dos fluxos internos do protótipo;</li>
+    <li>Revisão e aperfeiçoamento da interação gestual;</li>
+    <li>Desenvolvimento das rotinas finais da arquitetura implementada.</li>
+  </ul>
+  <p>Com isso, o protótipo atingiu um nível de maturidade que permite planejar a fase de testes internos mais aprofundados e avaliações futuras em ambiente industrial.</p>
+
+  <h4><span class="novo">6.1.5 Atividades de 2026 – Transposição dos Óculos para a Plataforma Web Industrial</span></h4>
+  <p>
+    <span class="novo">
+      Em 2026, visando eliminar a dependência exclusiva de óculos de realidade mista no chão de fábrica e viabilizar o uso simultâneo por operadores e gestores via navegador, toda a lógica do protótipo foi transposta e ampliada para uma plataforma Web completa:
+    </span>
+  </p>
+  <ul>
+    <li><span class="novo">Conversão integral dos algoritmos de análise colorimétrica (CIELAB / CIEDE2000) e calibração de iluminação (D65) para backend Python/FastAPI com OpenCV;</span></li>
+    <li><span class="novo">Incorporação de detecção de anomalias baseada em aprendizado profundo (Anomalib / PatchCore) para inspeção de tecidos estampados ou detalhados;</span></li>
+    <li><span class="novo">Desenvolvimento do frontend Web em Next.js/TypeScript com Estação do Operador (configuração de lote, área de análise 4/9/18 pontos, tolerância ΔE, captura de cor, calibração de luz com preview ao vivo e bancada de análise) e Painel do Gestor (KPIs, equipe, histórico de lotes e impressão/PDF);</span></li>
+    <li><span class="novo">Implementação do módulo CFTV/DVR com padrão Adapter (Hikvision, Intelbras, Dahua, ONVIF, RTSP, DroidCam e Simulador Mock), descoberta automática de canais, monitoramento de saúde e player em mosaico com IA Overlay;</span></li>
+    <li><span class="novo">Persistência em banco PostgreSQL e orquestração em containers Docker Compose, validada por testes automatizados (Vitest e Pytest).</span></li>
+  </ul>
+
+  <h3>6.2 Relação Geral das Atividades Executadas na Meta 2</h3>
+  <p>De forma consolidada, a Meta 2 compreendeu:</p>
+  <ul>
+    <li>Pesquisa técnico-científica sobre colorimetria e comparação de tonalidades;</li>
+    <li>Desenvolvimento integral do protótipo do sistema de classificação de cor;</li>
+    <li>Integração do sistema de leitura óptica ao ambiente de software;</li>
+    <li>Construção de interface e fluxos de uso baseados em interação gestual;</li>
+    <li><span class="novo">Transposição e expansão em 2026 para plataforma Web (Next.js, FastAPI, OpenCV/Anomalib, CFTV/DVR e PostgreSQL);</span></li>
+    <li>Testes operacionais internos em laboratório;</li>
+    <li>Registro e documentação técnica de todos os processos.</li>
+  </ul>
+
+  <h3>6.3 Situação da Meta</h3>
+  <p>A Meta 2 apresenta execução parcial avançada, com:</p>
+  <ul>
+    <li>Protótipo funcional estabelecido <span class="novo">(versão original em realidade mista e plataforma Web operacional de 2026);</span></li>
+    <li>Estruturas principais prontas <span class="novo">(incluindo painéis de Operador/Gestor, motor OpenCV/Anomalib, integração CFTV/DVR e banco PostgreSQL);</span></li>
+    <li>Testes laboratoriais realizados;</li>
+    <li>Etapas futuras previstas para:
+      <ul>
+        <li>validações internas adicionais,</li>
+        <li>refinamento do classificador,</li>
+        <li>testes <em>in loco</em> na indústria.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>7. Resultados e Impactos</h2>
+  <p>Os resultados alcançados até esta etapa demonstram avanços significativos na construção da solução tecnológica proposta. O projeto atingiu um nível de desenvolvimento consistente, apresentando:</p>
+  <ul>
+    <li>protótipo funcional capaz de realizar captura, processamento e comparação de tonalidades de cor;</li>
+    <li>implementação de um sistema de leitura óptica integrado ao software desenvolvido;</li>
+    <li>estrutura de classificação baseada em parâmetros colorimétricos reconhecidos (CIELAB e ΔE);</li>
+    <li>fluxo operacional estabelecido, permitindo interação contínua com o sistema;</li>
+    <li>testes laboratoriais realizados, com observações importantes sobre comportamento da leitura óptica e resposta do algoritmo;</li>
+    <li>interface funcional baseada em interação natural e gestual;</li>
+    <li><span class="novo">plataforma Web multiusuário consolidada em 2026, permitindo executar toda a lógica originalmente criada para os óculos em navegadores web integrados a câmeras USB, IP, DroidCam e gravadores DVR industriais (CFTV);</span></li>
+    <li><span class="novo">inspeção híbrida por Visão Computacional: colorimetria CIEDE2000 (OpenCV) para tecidos lisos/peças e detecção de anomalias estruturais (Anomalib/PatchCore) para tecidos estampados;</span></li>
+    <li><span class="novo">rastreabilidade completa por lote e operador, com calibração assistida de luz ambiente e relatórios técnicos exportáveis em PDF.</span></li>
+  </ul>
+  <p>
+    As atividades concluídas até o presente momento consolidam uma base tecnológica sólida, apta para dar continuidade ao processo de refinamento, validação e preparação para testes em ambiente industrial.
+  </p>
+  <p>Entretanto, o ciclo de desenvolvimento ainda não está concluído, sendo necessárias etapas adicionais para garantir a maturidade operacional plena da solução. Permanecem pendentes:</p>
+  <ul>
+    <li>validações internas complementares;</li>
+    <li>ajustes no algoritmo de classificação para estabilidade e precisão em diferentes iluminâncias;</li>
+    <li>ampliação dos cenários de teste;</li>
+    <li>testes <em>in loco</em> junto a indústrias têxteis, condição essencial para validar desempenho em ambiente real de produção.</li>
+  </ul>
+  <p>
+    Assim, os resultados ora apresentados refletem um estágio avançado e coerente com os objetivos do projeto, reconhecendo simultaneamente a necessidade de continuidade técnica para assegurar sua efetiva aplicabilidade industrial.
+  </p>
+
+  <h2>8. Considerações Finais</h2>
+  <p>
+    Os avanços alcançados durante o desenvolvimento do Meta-Classificador de Tecidos demonstram a pertinência técnica e científica da proposta, além de seu potencial impacto positivo sobre o setor têxtil catarinense. O projeto evidencia a capacidade institucional da UNESC em promover pesquisa aplicada, inovação tecnológica e desenvolvimento de soluções alinhadas às demandas produtivas regionais.
+  </p>
+  <p>
+    O protótipo funcional, os testes laboratoriais e o fluxo de classificação estabelecido constituem marcos significativos nesta etapa, servindo como fundamento para fases posteriores do desenvolvimento. A integração entre inteligência artificial, leitura óptica, interação gestual
+    <span class="novo">e a consolidação dessa inteligência em 2026 em uma plataforma Web conectada a sistemas CFTV/DVR industriais</span>
+    reafirma o caráter inovador da solução, posicionando o projeto como referência no contexto da modernização dos processos de controle de qualidade têxtil.
+  </p>
+  <p>Recomenda-se a continuidade do trabalho, com prioridade para as seguintes etapas:</p>
+  <ul>
+    <li>realização de validações internas aprofundadas;</li>
+    <li>refinamento do algoritmo de classificação e otimização do fluxo de análise;</li>
+    <li>testes em ambiente industrial, fundamentais para confirmar robustez e aplicabilidade;</li>
+    <li>ajustes de operação e documentação visando futura transferência de tecnologia.</li>
+  </ul>
+  <p>
+    O projeto contribui de maneira expressiva para a missão institucional da UNESC e fortalece seu papel no ecossistema regional de inovação, abrindo possibilidades para parcerias ampliadas, novas linhas de pesquisa e evolução futura da solução desenvolvida.
+  </p>
+
+  <h2>9. Registro Fotográfico das Atividades</h2>
+
+  <h3>9.1 Registros da Fase Inicial (2025 – Realidade Mista / HoloLens 2 e Testes em Laboratório)</h3>
+  <div class="imagem">
+    [MANTER IMAGENS ORIGINAIS DO RELATÓRIO DE 2025 / INSERIR IMAGEM 02 – Protótipo inicial em HoloLens 2 e testes de leitura óptica em laboratório]
+    <span class="legenda">Legenda sugerida: Testes laboratoriais e interface inicial em realidade mista (2025).</span>
+  </div>
+
+  <h3><span class="novo">9.2 Registros da Plataforma Web (2026 – Estação do Operador)</span></h3>
+  <div class="imagem">
+    [INSERIR IMAGEM 03 – Tela de Login e Estação do Operador (/painel)]
+    <span class="legenda">Legenda sugerida: Tela de acesso e painel principal da Estação do Operador com fluxo guiado e métricas da sessão (2026).</span>
+  </div>
+  <div class="imagem">
+    [INSERIR IMAGEM 04 – Configuração de Lote, Área de Análise (4/9/18 pontos) e Tolerância ΔE (/painel/config)]
+    <span class="legenda">Legenda sugerida: Configuração de parâmetros do lote, seleção da região de amostragem e tolerância ΔE.</span>
+  </div>
+  <div class="imagem">
+    [INSERIR IMAGEM 05 – Captura de Cor Padrão e Calibração de Luz Ambiente com Câmera ao Vivo (/painel/config/capturar-cor e /painel/calibrar-luz)]
+    <span class="legenda">Legenda sugerida: Captura de cor/estampa padrão e calibração de luz ambiente D65 com preview ao vivo.</span>
+  </div>
+  <div class="imagem">
+    [INSERIR IMAGEM 06 – Bancada de Inspeção em Tempo Real (/painel/analise/tecido e /painel/analise/pecas)]
+    <span class="legenda">Legenda sugerida: Bancada Web de análise colorimétrica (OpenCV/CIEDE2000) e contagem de defeitos com histórico do turno.</span>
+  </div>
+
+  <h3><span class="novo">9.3 Registros da Plataforma Web (2026 – Painel do Gestor e CFTV/DVR)</span></h3>
+  <div class="imagem">
+    [INSERIR IMAGEM 07 – Dashboard do Gestor e Gestão de Equipe (/gestor e /gestor/funcionarios)]
+    <span class="legenda">Legenda sugerida: Painel gerencial com indicadores de qualidade, desempenho por operador e cadastro de equipe.</span>
+  </div>
+  <div class="imagem">
+    [INSERIR IMAGEM 08 – Central CFTV &amp; Câmeras / Mosaico DVR com IA Overlay (/gestor/cftv)]
+    <span class="legenda">Legenda sugerida: Integração com DVRs/câmeras industriais e player em mosaico com alternância entre stream bruto e IA Overlay.</span>
+  </div>
+  <div class="imagem">
+    [INSERIR IMAGEM 09 – Histórico Consolidado de Lotes e Relatório Técnico em PDF (/gestor/historico)]
+    <span class="legenda">Legenda sugerida: Rastreabilidade por lote e relatório técnico detalhado com exportação para impressão/PDF.</span>
+  </div>
+</body>
+</html>

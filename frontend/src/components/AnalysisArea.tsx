@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, Scan, Sparkles } from "lucide-react";
 import { CameraPreview } from "./CameraPreview";
+import { CameraControlsBar } from "./CameraControlsBar";
 import type { SamplePointsValue } from "@/lib/systemConfig";
 
 interface AnalysisAreaProps {
@@ -60,19 +61,22 @@ export const AnalysisArea = ({
 
       {/* Layout 2 Colunas: Câmera à esquerda + Controles à direita */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 rounded-xl border border-stone-200 bg-white overflow-hidden shadow-sm">
-          <CameraPreview
-            className="relative w-full aspect-video bg-stone-900"
-            imageClassName="w-full h-full object-contain"
-            fallbackMessage="Preview indisponível para a área de análise."
-            streamPath={`/stream-analyzed.mjpg?w=${widthRangeValue}&h=${heightRangeValue}&apenas_area=true&estampado=${isEstampado}`}
-            overlay={
-              <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                AO VIVO
-              </div>
-            }
-          />
+        <div className="lg:col-span-7 space-y-3">
+          <div className="rounded-xl border border-stone-200 bg-white overflow-hidden shadow-sm">
+            <CameraPreview
+              className="relative w-full aspect-video bg-stone-900"
+              imageClassName="w-full h-full object-contain"
+              fallbackMessage="Preview indisponível para a área de análise."
+              streamPath={`/stream-analyzed.mjpg?w=${widthRangeValue}&h=${heightRangeValue}&apenas_area=true&estampado=${isEstampado}`}
+              overlay={
+                <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  AO VIVO
+                </div>
+              }
+            />
+          </div>
+          <CameraControlsBar />
         </div>
 
         <div className="lg:col-span-5 rounded-xl border border-stone-200 bg-white p-5 shadow-sm space-y-5">

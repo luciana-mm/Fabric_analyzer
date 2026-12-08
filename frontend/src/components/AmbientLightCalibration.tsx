@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AlertCircle, CheckCircle, Loader, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { CameraPreview } from "./CameraPreview";
+import { CameraControlsBar } from "./CameraControlsBar";
 import { useCameraRobustCapture } from "@/hooks/useCameraRobustCapture";
 import { calculateAmbientLightMatch } from "@/utils/calibrationUtils";
 import { rgb8BitToNormalized, rgbToHex } from "@/utils/colorSpaceConversion";
@@ -32,6 +33,7 @@ interface AmbientLightCalibrationProps {
   sampleAreaWidthPercent?: number;
   sampleAreaHeightPercent?: number;
   mode?: "setup" | "compare";
+  estampado?: boolean;
 }
 
 const clampCapturePercent = (value: number | undefined, fallback: number) => {
@@ -53,6 +55,7 @@ export const AmbientLightCalibration = ({
   sampleAreaWidthPercent = defaultSystemConfig.sampleAreaWidthPercent,
   sampleAreaHeightPercent = defaultSystemConfig.sampleAreaHeightPercent,
   mode = "compare",
+  estampado = false,
 }: AmbientLightCalibrationProps) => {
   const cameraCapture = useCameraRobustCapture();
   const [ambientHex, setAmbientHex] = useState<string>("#000000");
@@ -85,6 +88,7 @@ export const AmbientLightCalibration = ({
       const captured = await cameraCapture.captureRobustSample(5, 200, {
         areaWidthPercent: captureAreaWidth,
         areaHeightPercent: captureAreaHeight,
+        fullAreaMean: Boolean(estampado),
       });
       if (!captured) {
         toast.error("Falha ao capturar a luz ambiente.");
@@ -156,7 +160,7 @@ export const AmbientLightCalibration = ({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Left: Live Camera Preview (explicitly requested by user) */}
-      <div className="lg:col-span-7">
+      <div className="space-y-3 lg:col-span-7">
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-950 shadow-sm">
           <CameraPreview
             className="h-full w-full rounded-none border-0 bg-stone-950"
@@ -171,7 +175,10 @@ export const AmbientLightCalibration = ({
             AO VIVO
           </div>
         </div>
-        <p className="mt-2.5 text-xs text-stone-500">
+
+        <CameraControlsBar />
+
+        <p className="text-xs text-stone-500">
           {mode === "setup"
             ? "Posicione a bancada sob a iluminação padrão para definir a luz base."
             : "A medição compara a iluminação atual na região central com a luz base salva."}

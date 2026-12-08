@@ -145,6 +145,8 @@ CREATE TABLE public.analysis_records (
   -- Métricas de Defeitos Físicos e Tipo de Inspeção (OpenCV Liso vs Anomalib Detalhado)
   defect_count INTEGER NOT NULL DEFAULT 0 CHECK (defect_count >= 0),
   is_patterned BOOLEAN NOT NULL DEFAULT false,
+  defect_breakdown JSONB NOT NULL DEFAULT '{}'::jsonb,
+  defect_snapshots JSONB NOT NULL DEFAULT '[]'::jsonb,
 
   -- Cores (Hex)
   reference_color_hex VARCHAR(7) CHECK (reference_color_hex IS NULL OR reference_color_hex ~ '^#[0-9A-Fa-f]{6}$'),

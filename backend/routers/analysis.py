@@ -1,7 +1,8 @@
 from pathlib import Path
+import re
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 try:
     import runtime_state as rt
@@ -23,6 +24,7 @@ except ImportError:
     )
 
 router = APIRouter()
+_SAFE_SNAPSHOT_RE = re.compile(r"^[A-Za-z0-9_.-]+\.jpg$")
 
 
 @router.post(
@@ -33,6 +35,9 @@ router = APIRouter()
 )
 def update_detector_config(config: DetectorConfig) -> JSONResponse:
     with rt.detector_lock:
+        fields_set = getattr(config, "model_fields_set", getattr(config, "__fields_set__", set()))
+        if "digital_zoom" not in fields_set:
+            config.digital_zoom = float(getattr(rt.current_detector_config, "digital_zoom", 1.0) or 1.0)
         rt.current_detector_config = config
         rt.resolve_detector_for_config(bool(config.estampado))
         data = (
@@ -108,20 +113,65 @@ def set_detector_mode(payload: DetectorModePayload) -> JSONResponse:
     "/defect-count",
     response_model=DefectCountResponse,
     tags=["Inspeção"],
-    summary="Retorna a contagem atual de falhas detectadas",
+    summary="Retorna a contagem atual de falhas detectadas, quebra por classe e recortes de evidência",
 )
 def defect_count() -> JSONResponse:
     count = rt.global_tracker.get_count()
+    counts_by_label = rt.global_tracker.get_counts_by_label()
+    snapshots = rt.global_tracker.get_snapshots()
     with rt.detector_lock:
         mode = rt.current_detector_mode
         estampado = rt.current_detector_config.estampado
+
+    payload: dict = {
+        "count": count,
+        "defect_count": count,
+        "counts_by_label": counts_by_label,
+        "snapshots": snapshots,
+        "mode": mode,
+        "estampado": estampado,
+    }
+    if rt.anomalib_detector_instance is not None:
+        st = rt.anomalib_detector_instance.get_status()
+        payload["calibrated"] = st.get("calibrated", False)
+        payload["last_max_score"] = st.get("last_max_score", 0.0)
+        payload["effective_threshold"] = st.get("effective_threshold", 0.0)
+        payload["last_inference_ms"] = st.get("last_inference_ms", 0.0)
+    return JSONResponse(payload)
+
+
+@router.get(
+    "/defect-snapshots",
+    tags=["Inspeção"],
+    summary="Lista os recortes de evidência capturados na sessão atual",
+)
+def list_defect_snapshots() -> JSONResponse:
     return JSONResponse(
         {
-            "count": count,
-            "defect_count": count,
-            "mode": mode,
-            "estampado": estampado,
+            "counts_by_label": rt.global_tracker.get_counts_by_label(),
+            "snapshots": rt.global_tracker.get_snapshots(),
         }
+    )
+
+
+@router.get(
+    "/defect-snapshots/{filename}",
+    tags=["Inspeção"],
+    summary="Serve a imagem JPEG de um recorte de defeito salvo",
+)
+def get_defect_snapshot(filename: str) -> FileResponse:
+    if not _SAFE_SNAPSHOT_RE.match(filename) or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Nome de arquivo inválido")
+
+    base_dir = rt.global_tracker.snapshots_dir.resolve()
+    target = (base_dir / filename).resolve()
+    if target.parent != base_dir or not target.is_file():
+        raise HTTPException(status_code=404, detail="Snapshot não encontrado")
+
+    return FileResponse(
+        path=str(target),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 

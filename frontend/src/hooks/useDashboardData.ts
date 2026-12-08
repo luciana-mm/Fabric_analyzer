@@ -4,17 +4,37 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/api-client";
 
-type AnalysisRecord = {
+export type DefectSnapshot = {
+  filename: string;
+  url: string;
+  label: string;
+  confidence: number | null;
+  area: number | null;
+  captured_at: string;
+};
+
+export type AnalysisRecord = {
+  id?: string;
   operator_user_id: string;
   reference_code: string;
   tissue_type: string;
+  tissue_batch_code?: string | null;
+  analysis_type?: string | null;
   result: "ok" | "fail";
   failure_reason: string | null;
   processing_time_ms: number;
   analyzed_at: string;
+  delta_e_measured?: number | string | null;
+  delta_e_threshold?: number | string | null;
+  precision_percent?: number | string | null;
+  required_precision_percent?: number | string | null;
+  reference_color_hex?: string | null;
+  measured_color_hex?: string | null;
   defect_count?: number | null;
   is_patterned?: boolean | null;
   comparison_method?: string | null;
+  defect_breakdown?: Record<string, number> | null;
+  defect_snapshots?: DefectSnapshot[] | null;
 };
 
 type ProfileSummary = {
@@ -146,18 +166,6 @@ export type GlobalReportStats = {
 const formatMsToSecondsLabel = (ms: number) =>
   `${(ms / 1000).toFixed(1).replace(".", ",")}s`;
 
-const normalizeFailureReason = (value: string | null) => {
-  const label = value?.trim() || "Sem motivo informado";
-  return {
-    label,
-    key: label
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .toLowerCase(),
-  };
-};
-
 const createLocalDateFromInput = (date: string) => {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(year, month - 1, day);
@@ -235,28 +243,131 @@ const getDateRangeByPeriod = (
   };
 };
 
+export type FailureCategoryKey =
+  | "delta_e"
+  | "physical_defects"
+  | "precision"
+  | "anomalib";
+
+export const FAILURE_CATEGORY_LABELS: Record<FailureCategoryKey, string> = {
+  delta_e: "Cor fora da tolerância (ΔE)",
+  physical_defects: "Falhas físicas (OpenCV)",
+  precision: "Precisão abaixo do mínimo configurado",
+  anomalib: "Anomalia (Anomalib)",
+};
+
+const toFiniteNumber = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+};
+
+export const classifyFailureCategories = (
+  record: AnalysisRecord,
+): FailureCategoryKey[] => {
+  if (record.result !== "fail") {
+    return [];
+  }
+
+  const categories = new Set<FailureCategoryKey>();
+  const reasonNorm = (record.failure_reason ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  const isPatterned =
+    Boolean(record.is_patterned) ||
+    record.comparison_method === "ANOMALIB_PATCHCORE" ||
+    reasonNorm.includes("anomalib") ||
+    reasonNorm.includes("detalhado") ||
+    reasonNorm.includes("anomalia");
+
+  if (isPatterned) {
+    categories.add("anomalib");
+    return Array.from(categories);
+  }
+
+  const deltaMeasured = toFiniteNumber(record.delta_e_measured);
+  const deltaThreshold = toFiniteNumber(record.delta_e_threshold);
+  const precision = toFiniteNumber(record.precision_percent);
+  const requiredPrecision = toFiniteNumber(record.required_precision_percent);
+  const defects = Math.max(0, Number(record.defect_count ?? 0));
+
+  if (
+    (deltaMeasured !== null &&
+      deltaThreshold !== null &&
+      deltaMeasured > deltaThreshold) ||
+    reasonNorm.includes("divergencia") ||
+    reasonNorm.includes("delta") ||
+    reasonNorm.includes("δe") ||
+    reasonNorm.includes("cor")
+  ) {
+    categories.add("delta_e");
+  }
+
+  if (
+    (precision !== null &&
+      requiredPrecision !== null &&
+      precision < requiredPrecision) ||
+    reasonNorm.includes("precisao")
+  ) {
+    categories.add("precision");
+  }
+
+  if (
+    defects > 0 ||
+    reasonNorm.includes("falha") ||
+    reasonNorm.includes("defeito") ||
+    reasonNorm.includes("fisic")
+  ) {
+    categories.add("physical_defects");
+  }
+
+  // Fallback seguro para registros legados sem métricas numéricas ou motivo detalhado
+  if (categories.size === 0) {
+    categories.add("delta_e");
+  }
+
+  return Array.from(categories);
+};
+
 const buildErrorBreakdown = (records: AnalysisRecord[]) => {
   const failed = records.filter((record) => record.result === "fail");
   if (failed.length === 0) {
-    return [] as Array<{ label: string; count: number; percentage: number }>;
+    return [] as Array<{
+      key: FailureCategoryKey;
+      label: string;
+      count: number;
+      percentage: number;
+    }>;
   }
 
-  const grouped = failed.reduce<
-    Record<string, { label: string; count: number }>
-  >((acc, item) => {
-    const { key, label } = normalizeFailureReason(item.failure_reason);
-    acc[key] = {
-      label: acc[key]?.label ?? label,
-      count: (acc[key]?.count ?? 0) + 1,
-    };
-    return acc;
-  }, {});
+  const counts: Record<FailureCategoryKey, number> = {
+    delta_e: 0,
+    physical_defects: 0,
+    precision: 0,
+    anomalib: 0,
+  };
 
-  return Object.values(grouped)
-    .map(({ label, count }) => ({
-      label,
-      count,
-      percentage: Number(((count / failed.length) * 100).toFixed(1)),
+  for (const item of failed) {
+    const categories = classifyFailureCategories(item);
+    for (const cat of categories) {
+      counts[cat] += 1;
+    }
+  }
+
+  const totalOccurrences = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  if (totalOccurrences === 0) {
+    return [];
+  }
+
+  return (Object.keys(counts) as FailureCategoryKey[])
+    .filter((key) => counts[key] > 0)
+    .map((key) => ({
+      key,
+      label: FAILURE_CATEGORY_LABELS[key],
+      count: counts[key],
+      percentage: Number(((counts[key] / totalOccurrences) * 100).toFixed(1)),
     }))
     .sort((a, b) => b.count - a.count);
 };
@@ -358,6 +469,7 @@ export const useOperatorDashboardData = (userId: string | null | undefined) => {
 
   return {
     ...query,
+    records: query.data ?? [],
     stats,
     formatMsToSecondsLabel,
   };

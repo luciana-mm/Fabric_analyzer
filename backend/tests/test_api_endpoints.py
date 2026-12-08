@@ -53,11 +53,47 @@ class TestApiEndpoints:
         res_invalid = client.post("/detector-mode", json={"mode": "modo_inexistente"})
         assert res_invalid.status_code == 400
 
+    def test_anomalib_pattern_status_and_sensitivity_config(self, client: TestClient):
+        res_status = client.get("/pattern-status")
+        assert res_status.status_code == 200
+        st_data = res_status.json()
+        assert "calibrated" in st_data
+        assert "threshold" in st_data
+        assert "effective_threshold" in st_data
+
+        res_cfg = client.post(
+            "/detector-config",
+            json={
+                "w": 60,
+                "h": 50,
+                "estampado": True,
+                "anomalib_threshold_mult": 0.88,
+                "mostrar_heatmap": True,
+            },
+        )
+        assert res_cfg.status_code == 200
+        assert res_cfg.json()["anomalib_threshold_mult"] == 0.88
+        assert res_cfg.json()["mostrar_heatmap"] is True
+
+        # Restaura modo classic padrão
+        client.post("/detector-mode", json={"mode": "classic"})
+
     def test_defect_count_and_reset(self, client: TestClient):
         # GET defect count
         res_count = client.get("/defect-count")
         assert res_count.status_code == 200
-        assert "count" in res_count.json()
+        body = res_count.json()
+        assert "count" in body
+        assert isinstance(body.get("counts_by_label"), dict)
+        assert isinstance(body.get("snapshots"), list)
+
+        # GET defect snapshots list & invalid filename protection
+        res_snaps = client.get("/defect-snapshots")
+        assert res_snaps.status_code == 200
+        assert "snapshots" in res_snaps.json()
+
+        res_bad = client.get("/defect-snapshots/not-a-jpg.txt")
+        assert res_bad.status_code == 400
 
         # POST reset count
         res_reset = client.post("/reset-count")

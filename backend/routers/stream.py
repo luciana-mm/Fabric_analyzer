@@ -3,6 +3,7 @@ import logging
 import time
 from typing import Optional
 
+import cv2
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -18,6 +19,23 @@ except ImportError:
 _log = logging.getLogger("backend.routers.stream")
 
 router = APIRouter()
+
+
+def _get_active_zoom_jpeg() -> Optional[bytes]:
+    """Retorna o frame JPEG atual aplicando zoom digital se estiver > 1.0x."""
+    with rt.detector_lock:
+        zoom_level = float(getattr(rt.current_detector_config, "digital_zoom", 1.0) or 1.0)
+
+    if zoom_level <= 1.01:
+        with rt.camera_state.lock:
+            return rt.camera_state.latest_frame
+
+    bgr = rt.camera_state.get_bgr_frame()
+    if bgr is None:
+        return None
+    zoomed = rt.apply_digital_zoom(bgr, zoom_level)
+    ok, jpg = cv2.imencode(".jpg", zoomed, [int(cv2.IMWRITE_JPEG_QUALITY), rt.JPEG_QUALITY])
+    return jpg.tobytes() if ok else None
 
 
 @router.get(
@@ -54,8 +72,8 @@ async def stream_mjpeg(request: Request) -> StreamingResponse:
                     break
 
                 with rt.camera_state.lock:
-                    frame = rt.camera_state.latest_frame
                     age = time.time() - rt.camera_state.last_frame_ts if rt.camera_state.last_frame_ts else 999.0
+                frame = _get_active_zoom_jpeg()
 
                 if frame is None or age > 6.0:
                     frame = rt.camera_state.build_status_frame(
@@ -97,6 +115,8 @@ async def stream_analyzed_mjpeg(
     estampado: Optional[bool] = None,
     linha_orientacao: Optional[str] = None,
     linha_posicao_percent: Optional[int] = None,
+    anomalib_threshold_mult: Optional[float] = None,
+    mostrar_heatmap: Optional[bool] = None,
 ) -> StreamingResponse:
     with rt.detector_lock:
         if w is not None:
@@ -114,6 +134,12 @@ async def stream_analyzed_mjpeg(
             rt.current_detector_config.linha_orientacao = linha_orientacao
         if linha_posicao_percent is not None:
             rt.current_detector_config.linha_posicao_percent = max(0, min(100, int(linha_posicao_percent)))
+        if anomalib_threshold_mult is not None:
+            rt.current_detector_config.anomalib_threshold_mult = max(0.5, min(2.5, float(anomalib_threshold_mult)))
+        if mostrar_heatmap is not None:
+            rt.current_detector_config.mostrar_heatmap = bool(mostrar_heatmap)
+        elif rt.current_detector_config.apenas_area:
+            rt.current_detector_config.mostrar_heatmap = False
 
     boundary = "frame"
 
@@ -195,8 +221,7 @@ async def stream_grayscale_mjpeg(request: Request) -> StreamingResponse:
 
 @router.get("/snapshot.jpg", tags=["Streaming"], summary="Captura um frame JPEG instantâneo da câmera ativa")
 def snapshot() -> Response:
-    with rt.camera_state.lock:
-        frame_bytes = rt.camera_state.latest_frame
+    frame_bytes = _get_active_zoom_jpeg()
 
     if frame_bytes is None:
         raise HTTPException(status_code=503, detail="Nenhum frame disponivel no momento")

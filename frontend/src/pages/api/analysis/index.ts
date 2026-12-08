@@ -21,12 +21,64 @@ async function ensureAnalysisColumns() {
     await query(`
       ALTER TABLE analysis_records
         ADD COLUMN IF NOT EXISTS defect_count integer NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS is_patterned boolean NOT NULL DEFAULT false
+        ADD COLUMN IF NOT EXISTS is_patterned boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS defect_breakdown jsonb NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS defect_snapshots jsonb NOT NULL DEFAULT '[]'::jsonb
     `);
     schemaEnsured = true;
   } catch {
     // ignore if lacks DDL permission
   }
+}
+
+function sanitizeDefectBreakdown(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [key, rawCount] of Object.entries(value as Record<string, unknown>)) {
+    const cleanKey = key.trim().toLowerCase().slice(0, 64);
+    const num = Number(rawCount);
+    if (cleanKey && Number.isFinite(num) && num > 0) {
+      result[cleanKey] = Math.round(num);
+    }
+  }
+  return result;
+}
+
+function sanitizeDefectSnapshots(value: unknown): Array<{
+  filename: string;
+  url: string;
+  label: string;
+  confidence: number | null;
+  area: number | null;
+  captured_at: string;
+}> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .slice(0, 24)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => {
+      const filename = typeof item.filename === "string" ? item.filename.trim() : "";
+      const url = typeof item.url === "string" ? item.url.trim() : "";
+      const label = typeof item.label === "string" ? item.label.trim() : "anomalia";
+      const confidence =
+        item.confidence !== undefined && item.confidence !== null && Number.isFinite(Number(item.confidence))
+          ? Number(item.confidence)
+          : null;
+      const area =
+        item.area !== undefined && item.area !== null && Number.isFinite(Number(item.area))
+          ? Number(item.area)
+          : null;
+      const captured_at =
+        typeof item.captured_at === "string" && item.captured_at
+          ? item.captured_at
+          : new Date().toISOString();
+      return { filename, url, label, confidence, area, captured_at };
+    })
+    .filter((item) => Boolean(item.filename && item.url));
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -55,7 +107,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const params: unknown[] = [];
-    let sql = `SELECT id, operator_user_id, reference_code, tissue_type, result, failure_reason, processing_time_ms, analyzed_at, delta_e_measured, delta_e_threshold, precision_percent, required_precision_percent, comparison_method, reference_color_hex, measured_color_hex, analysis_type, tissue_batch_code, COALESCE(defect_count, 0) AS defect_count, COALESCE(is_patterned, false) AS is_patterned
+    let sql = `SELECT id, operator_user_id, reference_code, tissue_type, result, failure_reason, processing_time_ms, analyzed_at, delta_e_measured, delta_e_threshold, precision_percent, required_precision_percent, comparison_method, reference_color_hex, measured_color_hex, analysis_type, tissue_batch_code, COALESCE(defect_count, 0) AS defect_count, COALESCE(is_patterned, false) AS is_patterned, COALESCE(defect_breakdown, '{}'::jsonb) AS defect_breakdown, COALESCE(defect_snapshots, '[]'::jsonb) AS defect_snapshots
                  FROM analysis_records`;
 
     const conditions: string[] = [];
@@ -112,6 +164,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       tissue_batch_code,
       defect_count,
       is_patterned,
+      defect_breakdown,
+      defect_snapshots,
     } = req.body ?? {};
 
     if (
@@ -130,6 +184,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const processingTimeMs = Math.max(1, Math.round(parseNumberParameter(processing_time_ms) ?? 1));
     const parsedDefectCount = Math.max(0, Math.round(parseNumberParameter(defect_count) ?? 0));
     const parsedIsPatterned = Boolean(is_patterned) || comparison_method === "ANOMALIB_PATCHCORE";
+    const parsedDefectBreakdown = sanitizeDefectBreakdown(defect_breakdown);
+    const parsedDefectSnapshots = sanitizeDefectSnapshots(defect_snapshots);
 
     const optionalNumberFields = {
       delta_e_measured,
@@ -164,9 +220,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
            failure_reason, processing_time_ms, delta_e_measured, delta_e_threshold,
            precision_percent, required_precision_percent, comparison_method,
            reference_color_hex, measured_color_hex, analysis_type, tissue_batch_code,
-           defect_count, is_patterned,
+           defect_count, is_patterned, defect_breakdown, defect_snapshots,
            analyzed_at, created_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now(), now()) RETURNING id`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19::jsonb, now(), now()) RETURNING id`,
         [
           operator_user_id,
           reference_code,
@@ -185,6 +241,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           tissue_batch_code ?? null,
           parsedDefectCount,
           parsedIsPatterned,
+          JSON.stringify(parsedDefectBreakdown),
+          JSON.stringify(parsedDefectSnapshots),
         ],
       );
 
