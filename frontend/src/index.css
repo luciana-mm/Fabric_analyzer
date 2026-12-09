@@ -82,7 +82,18 @@
 
 @media print {
   @page {
-    margin: 16mm;
+    margin: 14mm;
+    size: A4 portrait;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #1c1917 !important;
   }
 
   body * {
@@ -104,20 +115,28 @@
     transform: none !important;
     border: 0 !important;
     border-radius: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #1c1917 !important;
     box-shadow: none !important;
   }
 
   [data-report-print] [data-no-print],
-  [data-report-print] [data-no-print] * {
+  [data-report-print] [data-no-print] *,
+  [data-report-print] > button[class*="absolute"] {
     display: none !important;
     visibility: hidden !important;
   }
 
-  [data-report-print] section,
-  [data-report-print] div {
+  [data-report-print] .report-card,
+  [data-report-print] .report-batch-group {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  [data-report-print] h3 {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   [data-report-print] .bg-slate-900\/50,
@@ -129,20 +148,9 @@
     background: #ffffff !important;
   }
 
-  [data-report-print] .text-white,
-  [data-report-print] .text-foreground,
-  [data-report-print] .text-foreground\/80,
-  [data-report-print] .text-muted-foreground,
-  [data-report-print] .text-slate-200,
-  [data-report-print] .text-slate-300,
-  [data-report-print] .text-slate-400,
-  [data-report-print] .text-slate-500 {
-    color: #111827 !important;
-  }
-
   [data-report-print] .border-slate-800,
   [data-report-print] .border-border\/40,
   [data-report-print] .border-border\/30 {
-    border-color: #d1d5db !important;
+    border-color: #d6d3d1 !important;
   }
 }

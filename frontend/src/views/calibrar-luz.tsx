@@ -57,6 +57,7 @@ export default function CalibrarLuzPage() {
           initialLightCalibrated={systemConfig.lightCalibrated}
           sampleAreaWidthPercent={systemConfig.sampleAreaWidthPercent}
           sampleAreaHeightPercent={systemConfig.sampleAreaHeightPercent}
+          estampado={systemConfig.estampado}
           mode="compare"
         />
       </div>

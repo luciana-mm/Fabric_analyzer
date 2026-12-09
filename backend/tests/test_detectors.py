@@ -88,6 +88,22 @@ class TestColorDetector:
 
 
 class TestAnomalibDetector:
+    @staticmethod
+    def _make_gingham_frame(w: int = 320, h: int = 200, dx: int = 0, dy: int = 0) -> np.ndarray:
+        """Gera uma estampa xadrez vichy sintética realista para testes determinísticos."""
+        xs = (np.arange(w) + dx) // 20
+        ys = (np.arange(h) + dy) // 20
+        gx = (xs % 2 == 0)[None, :]
+        gy = (ys % 2 == 0)[:, None]
+        img = np.zeros((h, w, 3), dtype=np.uint8)
+        # Quadrado branco
+        img[gx & gy] = (235, 238, 240)
+        # Quadrado vermelho saturado
+        img[(~gx) & (~gy)] = (55, 60, 195)
+        # Quadrados intermediários rosados
+        img[gx ^ gy] = (140, 145, 218)
+        return cv2.GaussianBlur(img, (3, 3), 0)
+
     def test_initialization_and_interface(self, tmp_path):
         pattern_dir = tmp_path / "test_pattern"
         detector = AnomalibDetector(pattern_dir=pattern_dir)
@@ -107,8 +123,69 @@ class TestAnomalibDetector:
         detector = AnomalibDetector(pattern_dir=pattern_dir)
         status = detector.get_status()
         assert status["calibrated"] is False
+        assert status["mode"] == "anomalib"
         assert "frames_dir" in status
         assert "metadata" in status
+
+    def test_kcenter_loo_calibration_and_defect_detection(self, tmp_path):
+        pattern_dir = tmp_path / "calibrated_pattern"
+        detector = AnomalibDetector(pattern_dir=pattern_dir)
+
+        # Calibra apenas com frames bons (mesmo estáticos -> aciona static_augmented)
+        good_frames = [self._make_gingham_frame(dx=i * 2, dy=i) for i in range(6)]
+        meta = detector.fit_from_frames(good_frames)
+
+        assert detector.is_calibrated is True
+        assert meta["calibration_version"] == AnomalibDetector.CALIBRATION_VERSION
+        assert meta["coreset_method"] == "greedy_kcenter_64d"
+        assert meta["threshold"] > meta["max_good_peak"]
+
+        # 1. Tecido bom (inclusive com leve variação de brilho) não deve gerar falso positivo
+        clean_test = self._make_gingham_frame(dx=5, dy=3)
+        bright_test = np.clip(clean_test.astype(np.float32) * 1.12, 0, 255).astype(np.uint8)
+        assert detector.detect(clean_test, {}) == []
+        assert detector.detect(bright_test, {}) == []
+
+        # 2. Defeito no centro + renderização de heatmap
+        defective_center = clean_test.copy()
+        cv2.circle(defective_center, (160, 100), 9, (20, 210, 20), -1)
+        dets_center = detector.detect(defective_center, {"mostrar_heatmap": True})
+        assert len(dets_center) >= 1
+        assert dets_center[0].confidence is not None and dets_center[0].confidence >= 0.74
+        overlay = detector.render_heatmap_overlay(defective_center)
+        assert overlay.shape == defective_center.shape
+
+        # 3. Defeito próximo à borda (~7% da largura, antes cego pela margem antiga de 3 patches)
+        defective_border = clean_test.copy()
+        cv2.circle(defective_border, (24, 100), 10, (15, 220, 20), -1)
+        dets_border = detector.detect(defective_border, {})
+        assert len(dets_border) >= 1
+
+        # 4. Mancha suave de café (baixo contraste regional sobre estampa periódica)
+        coffee_frame = clean_test.astype(np.float32).copy()
+        coffee_mask = np.zeros(clean_test.shape[:2], dtype=np.float32)
+        cv2.circle(coffee_mask, (160, 100), 26, 1.0, -1)
+        coffee_mask = cv2.GaussianBlur(coffee_mask, (15, 15), 0)[..., None]
+        coffee_bgr = np.array([70.0, 105.0, 145.0], dtype=np.float32)
+        coffee_frame = np.clip(
+            coffee_frame * (1.0 - 0.55 * coffee_mask) + coffee_bgr * (0.55 * coffee_mask),
+            0,
+            255,
+        ).astype(np.uint8)
+        dets_coffee = detector.detect(coffee_frame, {})
+        assert len(dets_coffee) >= 1
+
+        # 5. Multiplicador de sensibilidade altera effective_threshold
+        detector.detect(clean_test, {"anomalib_threshold_mult": 0.85})
+        st = detector.get_status()
+        assert abs(st["effective_threshold"] - round(detector.threshold * 0.85, 5)) < 1e-4
+
+        # 6. Pequeno rasgo/furo escuro dentro de um quadrado vermelho escuro (ramo Micro-Dark)
+        slit_frame = clean_test.copy()
+        # No padrão _make_gingham_frame(dx=5, dy=3), x=35..54 / y=17..36 cai sobre quadrado vermelho escuro
+        cv2.ellipse(slit_frame, (105, 85), (6, 2), 0, 0, 360, (5, 5, 30), -1)
+        dets_slit = detector.detect(slit_frame, {"anomalib_threshold_mult": 1.16})
+        assert len(dets_slit) >= 1
 
 
 class TestDefectTracker:
@@ -168,3 +245,62 @@ class TestDefectTracker:
         det2 = Detection(box=(100, 210, 120, 230), centroid=(110, 220), area=400)
         tracker.update([det2], linha_pos)
         assert tracker.get_count() == 1
+
+    def test_tracker_counts_by_label_and_saves_snapshots(self, tmp_path, synthetic_defective_frame: np.ndarray):
+        tracker = DefectTracker(
+            linha_orientacao="vertical",
+            frames_min_confirmacao=2,
+            distancia_max_rastreio=60,
+            snapshots_dir=tmp_path / "defects",
+            max_session_snapshots=2,
+        )
+        linha_pos = 300
+
+        # Defeito 1 (mancha) cruza a linha
+        d1_a = Detection(box=(260, 190, 290, 220), centroid=(275, 205), area=900, label="mancha", confidence=0.95)
+        d1_b = Detection(box=(310, 190, 340, 220), centroid=(325, 205), area=900, label="mancha", confidence=0.97)
+        tracker.update([d1_a], linha_pos, frame=synthetic_defective_frame)
+        tracker.update([d1_b], linha_pos, frame=synthetic_defective_frame)
+
+        assert tracker.get_count() == 1
+        assert tracker.get_counts_by_label() == {"mancha": 1}
+        snaps = tracker.get_snapshots()
+        assert len(snaps) == 1
+        assert snaps[0]["label"] == "mancha"
+        assert snaps[0]["url"].startswith("/defect-snapshots/")
+        saved_file = tmp_path / "defects" / snaps[0]["filename"]
+        assert saved_file.is_file()
+        assert saved_file.read_bytes()[:2] == b"\xff\xd8"
+
+        # Reset limpa contagem/lista em memória mas preserva o JPEG já salvo em disco
+        tracker.reset()
+        assert tracker.get_count() == 0
+        assert tracker.get_counts_by_label() == {}
+        assert tracker.get_snapshots() == []
+        assert saved_file.is_file()
+
+
+class TestAnomalibBoxFusion:
+    def test_merge_nearby_detections_fuses_fragmented_stain_but_keeps_separate_defects(self):
+        # 4 caixas adjacentes/sobrepostas de uma mesma mancha + 1 defeito distante
+        dets = [
+            Detection(box=(100, 100, 130, 135), centroid=(115, 117), area=900.0, label="anomalia", confidence=0.92),
+            Detection(box=(104, 132, 136, 165), centroid=(120, 148), area=950.0, label="anomalia", confidence=0.97),
+            Detection(box=(138, 128, 170, 168), centroid=(154, 148), area=1100.0, label="anomalia", confidence=0.99),
+            Detection(box=(142, 170, 162, 188), centroid=(152, 179), area=300.0, label="anomalia", confidence=0.88),
+            # Defeito distinto a >80px de distância
+            Detection(box=(280, 110, 310, 140), centroid=(295, 125), area=850.0, label="anomalia", confidence=0.96),
+        ]
+
+        merged = AnomalibDetector._merge_nearby_detections(dets, max_gap_px=20.0)
+        assert len(merged) == 2
+
+        merged_sorted = sorted(merged, key=lambda d: d.box[0])
+        stain = merged_sorted[0]
+        other = merged_sorted[1]
+
+        assert stain.box == (100, 100, 170, 188)
+        assert stain.confidence == 0.99
+        assert stain.area == 3250.0
+        assert other.box == (280, 110, 310, 140)
+

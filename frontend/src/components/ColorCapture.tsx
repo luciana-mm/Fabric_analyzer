@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Camera,
   CheckCircle,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CameraPreview } from "./CameraPreview";
+import { CameraControlsBar } from "./CameraControlsBar";
 import { RgbScreen } from "./RgbScreen";
 import { useCameraRobustCapture } from "@/hooks/useCameraRobustCapture";
 import { useRobustColorCalibration } from "@/hooks/useRobustColorCalibration";
@@ -26,6 +27,7 @@ interface ColorCaptureProps {
     b: number;
   };
   initialLightCalibrated: boolean;
+  initialColorConfigured?: boolean;
   onSave: (value: {
     referenceColorHex: string;
     referenceColorRgb: {
@@ -66,6 +68,7 @@ export const ColorCapture = ({
   initialColorHex,
   initialColorRgb,
   initialLightCalibrated,
+  initialColorConfigured = false,
   onSave,
   initialSampleAreaWidthPercent = defaultSystemConfig.sampleAreaWidthPercent,
   initialSampleAreaHeightPercent = defaultSystemConfig.sampleAreaHeightPercent,
@@ -79,7 +82,13 @@ export const ColorCapture = ({
     initialLightCalibrated,
   );
   const [isCalibratingPattern, setIsCalibratingPattern] = useState(false);
+  const [patternFrameTarget, setPatternFrameTarget] = useState<15 | 25>(20 as never);
   const [patternCapturedCount, setPatternCapturedCount] = useState<number>(0);
+  const [patternStats, setPatternStats] = useState<{
+    threshold?: number;
+    coresetSize?: number;
+    maxGoodPeak?: number;
+  } | null>(null);
   const [isRgbPickerOpen, setIsRgbPickerOpen] = useState(false);
   const captureAreaWidth = clampCapturePercent(
     initialSampleAreaWidthPercent,
@@ -89,6 +98,33 @@ export const ColorCapture = ({
     initialSampleAreaHeightPercent,
     defaultSystemConfig.sampleAreaHeightPercent,
   );
+
+  useEffect(() => {
+    setPatternFrameTarget(25);
+  }, []);
+
+  useEffect(() => {
+    if (!estampado) return;
+    let cancelled = false;
+    fetch(`${getCameraProxyUrl()}/pattern-status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.calibrated) return;
+        const frames = Number(data.num_frames ?? data.metadata?.num_frames ?? 0);
+        if (initialColorConfigured && frames > 0) {
+          setPatternCapturedCount(frames);
+        }
+        setPatternStats({
+          threshold: data.threshold ?? data.metadata?.threshold,
+          coresetSize: data.metadata?.coreset_size,
+          maxGoodPeak: data.metadata?.max_good_peak,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [estampado, initialColorConfigured]);
 
   const cameraCapture = useCameraRobustCapture();
   const colorCalibration = useRobustColorCalibration();
@@ -111,7 +147,10 @@ export const ColorCapture = ({
           const captured = await cameraCapture.captureRobustSample(
             1,
             100,
-            captureAreaOptions,
+            {
+              ...captureAreaOptions,
+              fullAreaMean: Boolean(estampado),
+            },
           );
           return captured?.rgb ?? null;
         },
@@ -150,10 +189,11 @@ export const ColorCapture = ({
       return;
     }
 
+    const targetFrames = patternFrameTarget === 15 ? 15 : 25;
     try {
       setIsCalibratingPattern(true);
       toast.loading(
-        "Capturando 15 imagens detalhadas do tecido bom e aprendendo padrão no Anomalib...",
+        `Capturando ${targetFrames} imagens do tecido bom e calibrando Coreset K-Center no Anomalib...`,
         { id: "anomalib-pattern-calibration" },
       );
 
@@ -163,7 +203,7 @@ export const ColorCapture = ({
         body: JSON.stringify({
           w: captureAreaWidth,
           h: captureAreaHeight,
-          num_frames: 15,
+          num_frames: targetFrames,
           interval_ms: 120,
         }),
       });
@@ -171,21 +211,27 @@ export const ColorCapture = ({
       setIsCalibratingPattern(false);
 
       if (!patternRes.ok) {
-        throw new Error("Falha ao capturar imagens da estampa na câmera");
+        const errBody = await patternRes.json().catch(() => null);
+        throw new Error(errBody?.detail || "Falha ao capturar imagens da estampa na câmera");
       }
 
       const patternData = await patternRes.json();
-      const savedCount = patternData?.metadata?.num_frames ?? 15;
+      const savedCount = patternData?.metadata?.num_frames ?? targetFrames;
       setPatternCapturedCount(savedCount);
+      setPatternStats({
+        threshold: patternData?.metadata?.threshold,
+        coresetSize: patternData?.metadata?.coreset_size,
+        maxGoodPeak: patternData?.metadata?.max_good_peak,
+      });
 
-      toast.success("Imagens detalhadas capturadas com sucesso!", {
+      toast.success("Estampa calibrada com alta precisão!", {
         id: "anomalib-pattern-calibration",
-        description: `${savedCount} fotos do tecido bom aprendidas pelo Anomalib.`,
+        description: `${savedCount} fotos · Limiar LOO: ${Number(patternData?.metadata?.threshold ?? 0).toFixed(3)}`,
       });
     } catch (err) {
       setIsCalibratingPattern(false);
       console.error("Erro ao capturar imagens da estampa:", err);
-      toast.error("Erro ao capturar imagens do tecido na câmera", {
+      toast.error(err instanceof Error ? err.message : "Erro ao capturar imagens do tecido na câmera", {
         id: "anomalib-pattern-calibration",
       });
     }
@@ -258,9 +304,10 @@ export const ColorCapture = ({
     try {
       if (estampado) {
         if (patternCapturedCount === 0) {
+          const targetFrames = patternFrameTarget === 15 ? 15 : 25;
           setIsCalibratingPattern(true);
           toast.loading(
-            "Capturando 15 imagens detalhadas do tecido bom no Anomalib...",
+            `Capturando ${targetFrames} imagens do tecido bom no Anomalib...`,
             { id: "anomalib-pattern-calibration" },
           );
 
@@ -270,7 +317,7 @@ export const ColorCapture = ({
             body: JSON.stringify({
               w: captureAreaWidth,
               h: captureAreaHeight,
-              num_frames: 15,
+              num_frames: targetFrames,
               interval_ms: 120,
             }),
           });
@@ -282,8 +329,13 @@ export const ColorCapture = ({
           }
 
           const patternData = await patternRes.json();
-          const savedCount = patternData?.metadata?.num_frames ?? 15;
+          const savedCount = patternData?.metadata?.num_frames ?? targetFrames;
           setPatternCapturedCount(savedCount);
+          setPatternStats({
+            threshold: patternData?.metadata?.threshold,
+            coresetSize: patternData?.metadata?.coreset_size,
+            maxGoodPeak: patternData?.metadata?.max_good_peak,
+          });
           toast.success("Padrão da estampa aprendido no Anomalib!", {
             id: "anomalib-pattern-calibration",
             description: `${savedCount} fotos do tecido bom salvas.`,
@@ -356,7 +408,7 @@ export const ColorCapture = ({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Live Camera Preview */}
-        <div className="lg:col-span-7">
+        <div className="space-y-3 lg:col-span-7">
           <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-950 shadow-sm">
             <CameraPreview
               className="h-full w-full rounded-none border-0 bg-stone-950"
@@ -364,7 +416,7 @@ export const ColorCapture = ({
               offlineClassName="flex h-full w-full items-center justify-center bg-stone-900 p-6"
               fallbackMessage="Preview indisponível durante calibração"
               showRetryButton={false}
-              streamPath={`/stream-analyzed.mjpg?w=${captureAreaWidth}&h=${captureAreaHeight}&apenas_area=true`}
+              streamPath={`/stream-analyzed.mjpg?w=${captureAreaWidth}&h=${captureAreaHeight}&apenas_area=true&estampado=${estampado}`}
             />
 
             <div className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
@@ -372,7 +424,10 @@ export const ColorCapture = ({
               AO VIVO
             </div>
           </div>
-          <p className="mt-2.5 text-xs text-stone-500">
+
+          <CameraControlsBar />
+
+          <p className="text-xs text-stone-500">
             {estampado
               ? "Posicione um trecho do tecido BOM (sem defeito) na região pontilhada para o Anomalib aprender a estampa."
               : "A amostra usa somente a região pontilhada central definida na área de análise."}
@@ -440,7 +495,7 @@ export const ColorCapture = ({
               <>
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-sm font-semibold text-stone-900">
-                    Padrão de estampa (Anomalib)
+                    Padrão de estampa (Anomalib K-Center)
                   </h3>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -456,9 +511,56 @@ export const ColorCapture = ({
                 </div>
                 <p className="mt-1.5 text-xs text-stone-500">
                   {patternCapturedCount > 0
-                    ? `${patternCapturedCount} fotos do tecido bom aprendidas.`
-                    : "Capture 15 imagens detalhadas do tecido sem defeito."}
+                    ? `Coreset K-Center calibrado com ${patternCapturedCount} fotos do tecido bom (movimentar levemente o pano durante a captura melhora a cobertura).`
+                    : "Posicione tecido sem defeito (de preferência em movimento suave) e capture as amostras."}
                 </p>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {([15, 25] as const).map((cnt) => {
+                    const active = patternFrameTarget === cnt;
+                    return (
+                      <button
+                        key={cnt}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setPatternFrameTarget(cnt)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-stone-900 bg-stone-900 text-white"
+                            : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
+                        }`}
+                      >
+                        {cnt === 15 ? "15 fotos (Rápido)" : "25 fotos (Alta Precisão)"}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {patternStats?.threshold !== undefined && (
+                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-center">
+                    <div>
+                      <p className="text-[10px] uppercase text-stone-400">Limiar LOO</p>
+                      <p className="font-mono text-xs font-semibold text-stone-900">
+                        {Number(patternStats.threshold).toFixed(3)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-stone-400">Teto Bom</p>
+                      <p className="font-mono text-xs font-semibold text-stone-900">
+                        {patternStats.maxGoodPeak !== undefined
+                          ? Number(patternStats.maxGoodPeak).toFixed(3)
+                          : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-stone-400">Coreset</p>
+                      <p className="font-mono text-xs font-semibold text-stone-900">
+                        {patternStats.coresetSize ?? "—"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   onClick={handleCaptureColor}
                   disabled={isBusy || !isLightCalibrated}
@@ -467,15 +569,15 @@ export const ColorCapture = ({
                   {isBusy ? (
                     <>
                       <Loader className="h-4 w-4 animate-spin" />
-                      <span>Capturando imagens...</span>
+                      <span>Calibrando Coreset K-Center...</span>
                     </>
                   ) : (
                     <>
                       <Camera className="h-4 w-4" />
                       <span>
                         {patternCapturedCount > 0
-                          ? `Recapturar imagens (${patternCapturedCount})`
-                          : "Capturar imagens detalhadas"}
+                          ? `Recalibrar estampa (${patternFrameTarget} fotos)`
+                          : `Calibrar estampa (${patternFrameTarget} fotos)`}
                       </span>
                     </>
                   )}

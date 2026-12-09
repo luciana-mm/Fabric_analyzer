@@ -138,7 +138,7 @@ const Index = () => {
   const [employeeInfoOpen, setEmployeeInfoOpen] = useState(false);
   const { signOut, user } = useAuth();
   const { config: systemConfig, persistPatch } = useOperatorSystemConfig(user?.id);
-  const { stats, isLoading: dashboardLoading, isError, formatMsToSecondsLabel } = useOperatorDashboardData(user?.id);
+  const { records, stats, isLoading: dashboardLoading, isError } = useOperatorDashboardData(user?.id);
   const router = useRouter();
 
   const profileQuery = useQuery({
@@ -454,19 +454,35 @@ const Index = () => {
       <StatsDetailsDialog
         open={statsOpen}
         onOpenChange={setStatsOpen}
-        totalVerified={stats.totalVerified}
-        averageTimeLabel={formatMsToSecondsLabel(stats.averageTimeMs)}
-        totalSuccess={stats.totalSuccess}
-        totalFailure={stats.totalFailure}
-        totalDefects={stats.totalDefects}
-        patternedVerified={stats.patternedVerified}
-        patternedDefects={stats.patternedDefects}
-        plainVerified={stats.plainVerified}
-        plainDefects={stats.plainDefects}
-        successRate={stats.successRate}
-        failureRate={stats.failureRate}
-        errorBreakdown={stats.errorBreakdown}
-        recentAnalyses={stats.recentAnalyses}
+        records={records}
+        operator={{
+          name: operatorName,
+          code: operatorCode,
+          shift: operatorShift,
+          role: operatorRole,
+        }}
+        inspectionParams={{
+          deltaE: systemConfig.deltaConfigured ? systemConfig.deltaE : null,
+          requiredPrecisionPercent: systemConfig.deltaConfigured
+            ? systemConfig.deltaE === 1
+              ? 80
+              : systemConfig.deltaE === 2
+                ? 70
+                : 60
+            : null,
+          sampleAreaWidthPercent: systemConfig.analysisAreaConfigured
+            ? systemConfig.sampleAreaWidthPercent
+            : null,
+          sampleAreaHeightPercent: systemConfig.analysisAreaConfigured
+            ? systemConfig.sampleAreaHeightPercent
+            : null,
+          samplePoints: systemConfig.analysisAreaConfigured
+            ? systemConfig.samplePoints
+            : null,
+          anomalibThresholdMult: systemConfig.anomalibThresholdMult,
+          activeBatchCode: configured ? systemConfig.activeTissueCode : null,
+          isPatternedActive: systemConfig.estampado,
+        }}
       />
 
       <Dialog open={employeeInfoOpen} onOpenChange={setEmployeeInfoOpen}>

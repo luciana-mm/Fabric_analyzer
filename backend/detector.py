@@ -1,5 +1,8 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+import re
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -8,6 +11,7 @@ import cv2
 import numpy as np
 
 DEFECT_CLASSES = ["furo", "mancha", "fio_puxado", "tonalidade"]
+DEFAULT_DEFECT_SNAPSHOTS_DIR = Path(__file__).resolve().parent / "snapshots" / "defects"
 
 
 @dataclass
@@ -20,7 +24,7 @@ class Detection:
 
 
 class DefectTracker:
-    """Rastreia falhas entre frames e conta quantas cruzaram a linha de referência (Thread-Safe)."""
+    """Rastreia falhas entre frames, conta cruzamentos por classe e salva recortes de evidência (Thread-Safe)."""
 
     def __init__(
         self,
@@ -28,15 +32,23 @@ class DefectTracker:
         frames_max_sumico: int = 15,
         frames_min_confirmacao: int = 4,
         distancia_max_rastreio: int = 90,
+        snapshots_dir: Optional[Path] = None,
+        max_session_snapshots: int = 24,
+        max_disk_snapshots: int = 200,
     ):
         self._lock = threading.Lock()
         self.next_id = 0
         self.objetos: Dict[int, Dict[str, Any]] = {}
         self.total_count = 0
+        self.counts_by_label: Dict[str, int] = {}
+        self.session_snapshots: List[Dict[str, Any]] = []
         self.linha_orientacao = linha_orientacao
         self.frames_max_sumico = frames_max_sumico
         self.frames_min_confirmacao = frames_min_confirmacao
         self.distancia_max_rastreio = distancia_max_rastreio
+        self.snapshots_dir = Path(snapshots_dir) if snapshots_dir else DEFAULT_DEFECT_SNAPSHOTS_DIR
+        self.max_session_snapshots = max(0, int(max_session_snapshots))
+        self.max_disk_snapshots = max(10, int(max_disk_snapshots))
 
     def _lado_da_linha(self, cx: int, cy: int, linha_pos: int) -> str:
         if self.linha_orientacao == "horizontal":
@@ -44,7 +56,98 @@ class DefectTracker:
         else:
             return "esquerda" if cx < linha_pos else "direita"
 
-    def update(self, deteccoes: List[Detection], linha_pos: int) -> List[Tuple[int, int, int]]:
+    @staticmethod
+    def _normalize_label(label: Optional[str]) -> str:
+        raw = (label or "anomalia").strip().lower()
+        safe = re.sub(r"[^a-z0-9_]+", "_", raw).strip("_")
+        return safe or "anomalia"
+
+    def _prune_old_snapshots(self) -> None:
+        try:
+            files = sorted(
+                self.snapshots_dir.glob("defect_*.jpg"),
+                key=lambda p: p.stat().st_mtime,
+            )
+            excess = len(files) - self.max_disk_snapshots
+            for old_file in files[: max(0, excess)]:
+                old_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _save_defect_snapshot(
+        self,
+        frame: np.ndarray,
+        det: Detection,
+        obj_id: int,
+        label_key: str,
+    ) -> Optional[Dict[str, Any]]:
+        if frame is None or frame.size == 0 or frame.ndim < 2:
+            return None
+        try:
+            fh, fw = frame.shape[:2]
+            bx0, by0, bx1, by1 = det.box
+            bx0 = max(0, min(fw - 1, int(bx0)))
+            by0 = max(0, min(fh - 1, int(by0)))
+            bx1 = max(bx0 + 1, min(fw, int(bx1)))
+            by1 = max(by0 + 1, min(fh, int(by1)))
+
+            bw = bx1 - bx0
+            bh = by1 - by0
+            pad = max(48, int(max(bw, bh) * 0.65))
+
+            cx0 = max(0, bx0 - pad)
+            cy0 = max(0, by0 - pad)
+            cx1 = min(fw, bx1 + pad)
+            cy1 = min(fh, by1 + pad)
+
+            crop = frame[cy0:cy1, cx0:cx1].copy()
+            if crop.size == 0:
+                return None
+
+            # Destaca discretamente a caixa do defeito dentro do recorte
+            rel_x0 = max(0, bx0 - cx0)
+            rel_y0 = max(0, by0 - cy0)
+            rel_x1 = min(crop.shape[1] - 1, bx1 - cx0)
+            rel_y1 = min(crop.shape[0] - 1, by1 - cy0)
+            cv2.rectangle(crop, (rel_x0, rel_y0), (rel_x1, rel_y1), (40, 210, 70), 2)
+
+            if crop.shape[1] > 480:
+                scale = 480.0 / float(crop.shape[1])
+                crop = cv2.resize(
+                    crop,
+                    (480, max(1, int(round(crop.shape[0] * scale)))),
+                    interpolation=cv2.INTER_AREA,
+                )
+
+            self.snapshots_dir.mkdir(parents=True, exist_ok=True)
+            now = datetime.now(timezone.utc)
+            ts_part = now.strftime("%Y%m%d_%H%M%S_%f")[:19]
+            filename = f"defect_{ts_part}_{obj_id}_{label_key}.jpg"
+            filepath = self.snapshots_dir / filename
+
+            ok = cv2.imwrite(str(filepath), crop, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            if not ok:
+                return None
+
+            self._prune_old_snapshots()
+
+            return {
+                "filename": filename,
+                "url": f"/defect-snapshots/{filename}",
+                "label": label_key,
+                "confidence": round(float(det.confidence), 3) if det.confidence is not None else None,
+                "area": round(float(det.area), 1),
+                "captured_at": now.isoformat(),
+            }
+        except Exception:
+            return None
+
+    def update(
+        self,
+        deteccoes: List[Detection],
+        linha_pos: int,
+        frame: Optional[np.ndarray] = None,
+    ) -> List[Tuple[int, int, int]]:
         with self._lock:
             ids_usados = set()
             ativos = []
@@ -74,6 +177,7 @@ class DefectTracker:
                         "lado": None,
                         "contado": False,
                         "frames_vivo": 0,
+                        "label": det.label,
                     }
 
                 ids_usados.add(obj_id)
@@ -81,6 +185,8 @@ class DefectTracker:
                 dados["centroide"] = (cx, cy)
                 dados["sumico"] = 0
                 dados["frames_vivo"] += 1
+                if det.label:
+                    dados["label"] = det.label
 
                 lado_atual = self._lado_da_linha(cx, cy, linha_pos)
                 if dados["lado"] is None:
@@ -89,6 +195,12 @@ class DefectTracker:
                     if dados["frames_vivo"] >= self.frames_min_confirmacao:
                         self.total_count += 1
                         dados["contado"] = True
+                        label_key = self._normalize_label(det.label or dados.get("label"))
+                        self.counts_by_label[label_key] = self.counts_by_label.get(label_key, 0) + 1
+                        if frame is not None and len(self.session_snapshots) < self.max_session_snapshots:
+                            snap = self._save_defect_snapshot(frame, det, obj_id, label_key)
+                            if snap is not None:
+                                self.session_snapshots.append(snap)
                     dados["lado"] = lado_atual
                 else:
                     dados["lado"] = lado_atual
@@ -110,11 +222,21 @@ class DefectTracker:
         with self._lock:
             return self.total_count
 
+    def get_counts_by_label(self) -> Dict[str, int]:
+        with self._lock:
+            return dict(self.counts_by_label)
+
+    def get_snapshots(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(self.session_snapshots)
+
     def reset(self) -> None:
         with self._lock:
             self.next_id = 0
             self.objetos.clear()
             self.total_count = 0
+            self.counts_by_label.clear()
+            self.session_snapshots.clear()
 
 
 class BaseDetector(ABC):

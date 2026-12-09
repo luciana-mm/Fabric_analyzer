@@ -16,6 +16,7 @@ from .detector import (
     CalibratePatternResponse,
     PatternStatusResponse,
     ClearPatternResponse,
+    DefectSnapshotItem,
     DefectCountResponse,
     ResetCountResponse,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "CalibratePatternResponse",
     "PatternStatusResponse",
     "ClearPatternResponse",
+    "DefectSnapshotItem",
     "DefectCountResponse",
     "ResetCountResponse",
     "DvrSetStreamProfilePayload",

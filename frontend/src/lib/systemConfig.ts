@@ -8,6 +8,7 @@ export interface SystemConfig {
   systemStep: SystemStep;
   activeTissueCode: string;
   deltaE: DeltaEValue;
+  anomalibThresholdMult: number;
   samplePoints: SamplePointsValue;
   sampleAreaWidthPercent: number;
   sampleAreaHeightPercent: number;
@@ -33,6 +34,12 @@ export interface SystemConfig {
   updatedAt: string;
 }
 
+export const deltaEToAnomalibMult = (deltaE: DeltaEValue): number => {
+  if (deltaE === 1) return 0.86;
+  if (deltaE === 2) return 1.0;
+  return 1.16;
+};
+
 export interface SystemFlowState {
   systemStep: SystemStep;
   configuracaoConcluida: boolean;
@@ -50,6 +57,7 @@ export const defaultSystemConfig: SystemConfig = {
   systemStep: "CONFIG",
   activeTissueCode: "TCD-LEGACY",
   deltaE: 3,
+  anomalibThresholdMult: 1.0,
   samplePoints: 9,
   sampleAreaWidthPercent: 60,
   sampleAreaHeightPercent: 50,
@@ -214,6 +222,12 @@ export const sanitizeSystemConfig = (
   };
   const systemStep = normalizeSystemStep(sourceConfig.systemStep);
 
+  const normalizedDeltaE = normalizeDeltaE(sourceConfig.deltaE);
+  const fallbackMult =
+    sourceConfig.deltaE === 1 || sourceConfig.deltaE === 2 || sourceConfig.deltaE === 3
+      ? deltaEToAnomalibMult(normalizedDeltaE)
+      : defaultSystemConfig.anomalibThresholdMult;
+
   return {
     version: 1,
     estampado: Boolean(sourceConfig.estampado),
@@ -223,7 +237,10 @@ export const sanitizeSystemConfig = (
       sourceConfig.activeTissueCode.trim().length > 0
         ? sourceConfig.activeTissueCode.trim()
         : createTissueBatchCode(),
-    deltaE: normalizeDeltaE(sourceConfig.deltaE),
+    deltaE: normalizedDeltaE,
+    anomalibThresholdMult: Number(
+      normalizeNumber(sourceConfig.anomalibThresholdMult, fallbackMult, 0.65, 1.6).toFixed(2),
+    ),
     samplePoints: normalizeSamplePoints(sourceConfig.samplePoints),
     sampleAreaWidthPercent: normalizeNumber(
       sourceConfig.sampleAreaWidthPercent,

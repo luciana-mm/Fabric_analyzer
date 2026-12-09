@@ -53,6 +53,7 @@ function ConfigCaptureColorContent() {
           initialColorHex={config.referenceColorHex}
           initialColorRgb={config.referenceColorRgb}
           initialLightCalibrated={config.ambientLightConfigured}
+          initialColorConfigured={config.colorConfigured}
           initialSampleAreaWidthPercent={config.sampleAreaWidthPercent}
           initialSampleAreaHeightPercent={config.sampleAreaHeightPercent}
           estampado={config.estampado}

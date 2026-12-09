@@ -252,6 +252,7 @@ def _collect_area_samples(
     area_height_percent: float,
     sample_points: int,
     pixel_puro: bool = False,
+    full_area_mean: bool = False,
 ) -> list[tuple[float, float, float]]:
     height, width = frame.shape[:2]
     center_x = width // 2
@@ -268,6 +269,11 @@ def _collect_area_samples(
     roi = frame[y0:y1, x0:x1]
     if roi.size == 0:
         return []
+
+    if full_area_mean:
+        # Média integral determinística de toda a ROI (imune a deslocamento de estampas na medição de luz)
+        b, g, r = roi.mean(axis=(0, 1))
+        return [(float(r), float(g), float(b))]
 
     rows, cols = _get_sampling_grid(sample_points)
     patch_radius = max(2, int(min(roi.shape[0], roi.shape[1]) * 0.04))
@@ -319,6 +325,7 @@ def capture_robust_sample(
     sample_points: int = Query(default=9, description="Quantidade de pontos (4, 9 ou 18)"),
     include_samples: bool = Query(default=False, description="Incluir pontos brutos na resposta"),
     pixel_puro: bool = Query(default=False, description="Usar amostragem de pixel puro sem filtro"),
+    full_area_mean: bool = Query(default=False, description="Usar média integral da ROI (estável para luz em estampas)"),
 ) -> JSONResponse:
     if sample_count < 1 or sample_count > 20:
         raise HTTPException(status_code=400, detail="sample_count deve estar entre 1 e 20")
@@ -345,6 +352,7 @@ def capture_robust_sample(
                 area_height_percent=area_height_percent,
                 sample_points=sample_points,
                 pixel_puro=pixel_puro,
+                full_area_mean=full_area_mean,
             )
             if frame_samples:
                 raw_point_samples.extend(frame_samples)
@@ -418,6 +426,7 @@ def get_pattern_status() -> JSONResponse:
 def clear_pattern() -> JSONResponse:
     det = rt.get_or_load_anomalib_detector()
     det.clear_pattern()
+    set_runtime_setting("anomalib_active_pattern", {"calibrated": False})
     return JSONResponse({"success": True, "calibrated": False})
 
 
@@ -434,19 +443,39 @@ def calibrate_pattern(payload: CalibratePatternPayload = Body(default=CalibrateP
     interval_ms = max(40, min(2000, int(payload.interval_ms)))
 
     captured_rois: list[np.ndarray] = []
-    for i in range(num_frames):
-        frame = rt.decode_latest_frame()
-        h_frame, w_frame = frame.shape[:2]
-        largura = max(2, int(w_frame * (w_pct / 100.0)))
-        altura = max(2, int(h_frame * (h_pct / 100.0)))
-        x_inicio = max(0, int(w_frame / 2 - largura / 2))
-        y_inicio = max(0, int(h_frame / 2 - altura / 2))
-        x_fim = min(w_frame, x_inicio + largura)
-        y_fim = min(h_frame, y_inicio + altura)
+    prev_roi: np.ndarray | None = None
 
-        roi = frame[y_inicio:y_fim, x_inicio:x_fim]
-        if roi.size > 0:
-            captured_rois.append(roi.copy())
+    for i in range(num_frames):
+        roi: np.ndarray | None = None
+        # Tenta obter um frame inédito do stream RTSP (evita clonar o mesmo buffer JPEG repetido)
+        max_wait_attempts = 4 if prev_roi is not None else 1
+        for attempt in range(max_wait_attempts):
+            frame = rt.decode_latest_frame()
+            h_frame, w_frame = frame.shape[:2]
+            largura = max(2, int(w_frame * (w_pct / 100.0)))
+            altura = max(2, int(h_frame * (h_pct / 100.0)))
+            x_inicio = max(0, int(w_frame / 2 - largura / 2))
+            y_inicio = max(0, int(h_frame / 2 - altura / 2))
+            x_fim = min(w_frame, x_inicio + largura)
+            y_fim = min(h_frame, y_inicio + altura)
+
+            candidate = frame[y_inicio:y_fim, x_inicio:x_fim]
+            if candidate.size == 0:
+                break
+            roi = candidate
+            if (
+                prev_roi is None
+                or prev_roi.shape != candidate.shape
+                or float(np.mean(cv2.absdiff(prev_roi, candidate))) > 0.15
+            ):
+                break
+            if attempt < max_wait_attempts - 1:
+                time.sleep(0.035)
+
+        if roi is not None and roi.size > 0:
+            roi_copy = roi.copy()
+            captured_rois.append(roi_copy)
+            prev_roi = roi_copy
 
         if i < num_frames - 1:
             time.sleep(interval_ms / 1000.0)

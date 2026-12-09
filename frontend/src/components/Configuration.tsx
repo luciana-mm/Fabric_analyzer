@@ -43,7 +43,7 @@ export const Configuration = ({
   const configSteps = [
     { num: 1, label: "Área de análise", done: config.analysisAreaConfigured },
     { num: 2, label: "Cor e luz base", done: config.colorConfigured && config.ambientLightConfigured },
-    { num: 3, label: "Tolerância ΔE", done: config.deltaConfigured },
+    { num: 3, label: config.estampado ? "Sensibilidade IA" : "Tolerância ΔE", done: config.deltaConfigured },
     { num: 4, label: "Configuração salva", done: config.configurationSaved },
   ]
 
@@ -194,9 +194,17 @@ export const Configuration = ({
               <Triangle className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-stone-900">Tolerância ΔE</p>
+              <p className="text-sm font-semibold text-stone-900">
+                {config.estampado ? "Sensibilidade Anomalib" : "Tolerância ΔE"}
+              </p>
               <p className="font-mono-tech text-xs text-stone-500 mt-0.5">
-                {config.deltaConfigured ? `ΔE ≤ ${config.deltaE}` : "Definir limite máximo de desvio"}
+                {config.deltaConfigured
+                  ? config.estampado
+                    ? `Limiar ${config.anomalibThresholdMult.toFixed(2)}× (LOO)`
+                    : `ΔE ≤ ${config.deltaE}`
+                  : config.estampado
+                    ? "Calibrar sensibilidade de anomalia"
+                    : "Definir limite máximo de desvio"}
               </p>
             </div>
           </div>
