@@ -35,11 +35,24 @@ _SAFE_SNAPSHOT_RE = re.compile(r"^[A-Za-z0-9_.-]+\.jpg$")
 )
 def update_detector_config(config: DetectorConfig) -> JSONResponse:
     with rt.detector_lock:
-        fields_set = getattr(config, "model_fields_set", getattr(config, "__fields_set__", set()))
-        if "digital_zoom" not in fields_set:
-            config.digital_zoom = float(getattr(rt.current_detector_config, "digital_zoom", 1.0) or 1.0)
-        rt.current_detector_config = config
-        rt.resolve_detector_for_config(bool(config.estampado))
+        fields_set = (
+            config.model_fields_set
+            if hasattr(config, "model_fields_set")
+            else getattr(config, "__fields_set__", set())
+        )
+        current_data = (
+            rt.current_detector_config.model_dump()
+            if hasattr(rt.current_detector_config, "model_dump")
+            else rt.current_detector_config.dict()
+        )
+        incoming_data = config.model_dump() if hasattr(config, "model_dump") else config.dict()
+        merged_data = dict(current_data)
+        for field_name in fields_set:
+            if field_name in incoming_data:
+                merged_data[field_name] = incoming_data[field_name]
+
+        rt.current_detector_config = DetectorConfig(**merged_data)
+        rt.resolve_detector_for_config(bool(rt.current_detector_config.estampado))
         data = (
             rt.current_detector_config.model_dump()
             if hasattr(rt.current_detector_config, "model_dump")
@@ -64,6 +77,16 @@ def get_detector_config() -> JSONResponse:
         return JSONResponse(data)
 
 
+def _safe_get_anomalib_status(load_if_missing: bool = False) -> dict:
+    det = rt.anomalib_detector_instance
+    if det is None and load_if_missing:
+        try:
+            det = rt.get_or_load_anomalib_detector()
+        except Exception:
+            det = None
+    return det.get_status() if det is not None else {}
+
+
 @router.get(
     "/detector-mode",
     response_model=DetectorModeResponse,
@@ -76,9 +99,7 @@ def get_detector_mode() -> JSONResponse:
         mode = rt.current_detector_mode
         estampado = rt.current_detector_config.estampado
 
-    det_status = {}
-    if rt.anomalib_detector_instance is not None:
-        det_status = rt.anomalib_detector_instance.get_status()
+    det_status = _safe_get_anomalib_status(load_if_missing=(mode == "anomalib" or estampado))
     return JSONResponse(
         {
             "mode": mode,
@@ -131,8 +152,8 @@ def defect_count() -> JSONResponse:
         "mode": mode,
         "estampado": estampado,
     }
-    if rt.anomalib_detector_instance is not None:
-        st = rt.anomalib_detector_instance.get_status()
+    st = _safe_get_anomalib_status(load_if_missing=(mode == "anomalib" or estampado))
+    if st:
         payload["calibrated"] = st.get("calibrated", False)
         payload["last_max_score"] = st.get("last_max_score", 0.0)
         payload["effective_threshold"] = st.get("effective_threshold", 0.0)

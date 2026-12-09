@@ -93,6 +93,7 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
     inferenceMs: number;
     calibrated: boolean;
   } | null>(null);
+  const [isPatternCalibrated, setIsPatternCalibrated] = useState<boolean | null>(null);
 
   // Controles da câmera (Flash do celular + Zoom óptico/digital)
   const [supportsFlash, setSupportsFlash] = useState<boolean>(true);
@@ -106,6 +107,24 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
   useEffect(() => {
     setLiveSensitivityMult(config.anomalibThresholdMult ?? 1.0);
   }, [config.anomalibThresholdMult]);
+
+  useEffect(() => {
+    if (!config.estampado) {
+      setIsPatternCalibrated(null);
+      return;
+    }
+    let active = true;
+    fetch(`${getCameraProxyUrl()}/pattern-status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setIsPatternCalibrated(Boolean(data.calibrated));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [config.estampado]);
 
   // Carrega capacidades e nível atual de zoom da câmera ativa
   useEffect(() => {
@@ -173,6 +192,9 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
           }
           if (Array.isArray(data.snapshots)) {
             setDefectSnapshots(data.snapshots);
+          }
+          if (typeof data.calibrated === "boolean") {
+            setIsPatternCalibrated(data.calibrated);
           }
           if (typeof data.last_max_score === "number" && typeof data.effective_threshold === "number") {
             setAnomalibTelemetry({
@@ -269,6 +291,12 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
 
   const handleTogglePatternInspection = async () => {
     if (!isInspectionActive) {
+      if (config.estampado && isPatternCalibrated === false) {
+        toast.warning("Estampa não calibrada no Anomalib", {
+          description: "Capture as fotos de referência do tecido bom na etapa de Captura antes de inspecionar.",
+        });
+        return;
+      }
       // Se for o primeiro início da sessão, zera o contador; se estava apenas pausado, mantém a contagem atual do lote
       if (!hasInspectedInSession) {
         try {
@@ -514,7 +542,7 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
             failure_reason: approved
               ? null
               : `${latestCount} defeito(s) detectado(s) no tecido detalhado (Anomalib)`,
-            processing_time_ms: 500,
+            processing_time_ms: Math.max(1, Math.round(anomalibTelemetry?.inferenceMs || 500)),
             delta_e_measured: 0,
             delta_e_threshold: config.deltaE,
             precision_percent: approved ? 100 : Math.max(0, 100 - latestCount * 10),
@@ -573,40 +601,41 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
     router.push("/painel");
   };
 
+  const syncAnomalibDetectorConfig = useCallback(
+    (nextMult: number, nextHeatmap: boolean) => {
+      fetch(`${getCameraProxyUrl()}/detector-config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          w: captureAreaWidth,
+          h: captureAreaHeight,
+          apenas_area: !isInspectionActive,
+          estampado: config.estampado,
+          anomalib_threshold_mult: nextMult,
+          mostrar_heatmap: config.estampado && isInspectionActive && nextHeatmap,
+        }),
+      }).catch(() => {});
+    },
+    [captureAreaWidth, captureAreaHeight, isInspectionActive, config.estampado],
+  );
+
+  useEffect(() => {
+    if (analysisType !== "tecido" || !config.estampado) return;
+    syncAnomalibDetectorConfig(liveSensitivityMult, showHeatmap);
+  }, [analysisType, config.estampado, isInspectionActive, liveSensitivityMult, showHeatmap, syncAnomalibDetectorConfig]);
+
   const handleLiveSensitivityChange = (nextMult: number) => {
     const rounded = Number(nextMult.toFixed(2));
     setLiveSensitivityMult(rounded);
     if (persistPatch) {
       void persistPatch({ anomalibThresholdMult: rounded });
     }
-    fetch(`${getCameraProxyUrl()}/detector-config`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        w: captureAreaWidth,
-        h: captureAreaHeight,
-        apenas_area: !isInspectionActive,
-        estampado: true,
-        anomalib_threshold_mult: rounded,
-        mostrar_heatmap: showHeatmap && isInspectionActive,
-      }),
-    }).catch(() => {});
+    syncAnomalibDetectorConfig(rounded, showHeatmap);
   };
 
   const handleHeatmapToggle = (checked: boolean) => {
     setShowHeatmap(checked);
-    fetch(`${getCameraProxyUrl()}/detector-config`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        w: captureAreaWidth,
-        h: captureAreaHeight,
-        apenas_area: !isInspectionActive,
-        estampado: true,
-        anomalib_threshold_mult: liveSensitivityMult,
-        mostrar_heatmap: checked && isInspectionActive,
-      }),
-    }).catch(() => {});
+    syncAnomalibDetectorConfig(liveSensitivityMult, checked);
   };
 
   if (isLoading) {
@@ -619,9 +648,10 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
 
   // Enquanto o operador não clicar em "Analisar Agora" (isInspectionActive = false),
   // enviamos apenas_area=true para que a câmera mostre só a área pontilhada SEM contar defeitos antes da hora!
+  // Sensibilidade e heatmap são sincronizados via POST /detector-config para não reconectar o stream MJPEG ao arrastar o slider.
   const cameraStreamPath =
     analysisType === "tecido"
-      ? `/stream-analyzed.mjpg?w=${captureAreaWidth}&h=${captureAreaHeight}&estampado=${config.estampado}&apenas_area=${!isInspectionActive}&anomalib_threshold_mult=${liveSensitivityMult}&mostrar_heatmap=${config.estampado && isInspectionActive && showHeatmap}`
+      ? `/stream-analyzed.mjpg?w=${captureAreaWidth}&h=${captureAreaHeight}&estampado=${config.estampado}&apenas_area=${!isInspectionActive}`
       : `/stream.mjpg`;
 
   const totalReadings = sessionReadings.length;
@@ -909,6 +939,12 @@ const ColorAnalysis = ({ analysisType = "tecido" }: ColorAnalysisProps) => {
                       </p>
                     </div>
                   </div>
+
+                  {isPatternCalibrated === false && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                      Nenhuma estampa calibrada no Anomalib. Retorne à etapa de Captura para registrar os frames do tecido bom antes de iniciar.
+                    </div>
+                  )}
 
                   {/* Telemetria em Tempo Real: Pico de Anomalia vs Limiar Efetivo */}
                   {isInspectionActive && anomalibTelemetry && anomalibTelemetry.effectiveThreshold > 0 && (

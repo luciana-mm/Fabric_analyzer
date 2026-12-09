@@ -211,7 +211,8 @@ export const ColorCapture = ({
       setIsCalibratingPattern(false);
 
       if (!patternRes.ok) {
-        throw new Error("Falha ao capturar imagens da estampa na câmera");
+        const errBody = await patternRes.json().catch(() => null);
+        throw new Error(errBody?.detail || "Falha ao capturar imagens da estampa na câmera");
       }
 
       const patternData = await patternRes.json();
@@ -230,7 +231,7 @@ export const ColorCapture = ({
     } catch (err) {
       setIsCalibratingPattern(false);
       console.error("Erro ao capturar imagens da estampa:", err);
-      toast.error("Erro ao capturar imagens do tecido na câmera", {
+      toast.error(err instanceof Error ? err.message : "Erro ao capturar imagens do tecido na câmera", {
         id: "anomalib-pattern-calibration",
       });
     }

@@ -61,6 +61,17 @@ class TestApiEndpoints:
         assert "threshold" in st_data
         assert "effective_threshold" in st_data
 
+        client.post(
+            "/detector-config",
+            json={
+                "w": 65,
+                "h": 55,
+                "linha_orientacao": "vertical",
+                "linha_posicao_percent": 35,
+                "digital_zoom": 1.5,
+            },
+        )
+
         res_cfg = client.post(
             "/detector-config",
             json={
@@ -72,8 +83,12 @@ class TestApiEndpoints:
             },
         )
         assert res_cfg.status_code == 200
-        assert res_cfg.json()["anomalib_threshold_mult"] == 0.88
-        assert res_cfg.json()["mostrar_heatmap"] is True
+        cfg_json = res_cfg.json()
+        assert cfg_json["anomalib_threshold_mult"] == 0.88
+        assert cfg_json["mostrar_heatmap"] is True
+        assert cfg_json["linha_orientacao"] == "vertical"
+        assert cfg_json["linha_posicao_percent"] == 35
+        assert cfg_json["digital_zoom"] == 1.5
 
         # Restaura modo classic padrão
         client.post("/detector-mode", json={"mode": "classic"})

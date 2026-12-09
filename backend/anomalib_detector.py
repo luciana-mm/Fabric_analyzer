@@ -60,9 +60,17 @@ class _ResNetFeatureExtractor(nn.Module):
         super().__init__()
         backbone = models.resnet18(weights=None)
         if weights_path.exists():
-            state_dict = torch.load(str(weights_path), map_location="cpu", weights_only=True)
-            backbone.load_state_dict(state_dict)
-            _log.info("Backbone ResNet18 carregado localmente de: %s", weights_path)
+            try:
+                state_dict = torch.load(str(weights_path), map_location="cpu", weights_only=True)
+                backbone.load_state_dict(state_dict)
+                _log.info("Backbone ResNet18 carregado localmente de: %s", weights_path)
+            except Exception as err:
+                _log.warning(
+                    "Falha ao carregar %s (%s); usando ResNet18 padrão do torchvision.",
+                    weights_path,
+                    err,
+                )
+                backbone = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
         else:
             _log.warning(
                 "Arquivo %s não encontrado; tentando carregar ResNet18 padrão do torchvision.",
@@ -135,6 +143,7 @@ class AnomalibDetector(BaseDetector):
         self.metadata_path = self.pattern_dir / "metadata.json"
 
         self._lock = threading.Lock()
+        self._io_lock = threading.RLock()
         self.extractor = _ResNetFeatureExtractor(self.backbone_path).to(self.device)
         self._kernel_ellipse_3x3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self._kernel_ellipse_5x5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -161,6 +170,7 @@ class AnomalibDetector(BaseDetector):
         self.std_dist: float = 0.03
         self.last_max_score: float = 0.0
         self.last_effective_threshold: float = 0.35
+        self.last_inference_ms: float = 0.0
         self.last_heatmap_bgr: Optional[np.ndarray] = None
         self.metadata: dict = {}
 
@@ -448,28 +458,31 @@ class AnomalibDetector(BaseDetector):
         memory_bank_path = target_dir / "memory_bank.npz"
         metadata_path = target_dir / "metadata.json"
 
-        if not preserve_existing_frames:
-            if frames_dir.exists():
-                shutil.rmtree(frames_dir)
-            frames_dir.mkdir(parents=True, exist_ok=True)
-
         saved_files = []
         valid_frames = []
         base_shape = None
-        for idx, frame in enumerate(frames, start=1):
-            if frame is None or frame.size == 0 or frame.ndim != 3:
-                continue
-            if base_shape is None:
-                base_shape = (frame.shape[0], frame.shape[1])
-            elif (frame.shape[0], frame.shape[1]) != base_shape:
-                frame = cv2.resize(frame, (base_shape[1], base_shape[0]), interpolation=cv2.INTER_AREA)
-
-            filename = f"good_{idx:03d}.jpg"
+        with self._io_lock:
             if not preserve_existing_frames:
-                filepath = frames_dir / filename
-                cv2.imwrite(str(filepath), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 94])
-            saved_files.append(filename)
-            valid_frames.append(frame)
+                if frames_dir.exists():
+                    shutil.rmtree(frames_dir)
+                frames_dir.mkdir(parents=True, exist_ok=True)
+            elif frames_dir.exists():
+                saved_files = [p.name for p in sorted(frames_dir.glob("good_*.jpg"))]
+
+            for idx, frame in enumerate(frames, start=1):
+                if frame is None or frame.size == 0 or frame.ndim != 3:
+                    continue
+                if base_shape is None:
+                    base_shape = (frame.shape[0], frame.shape[1])
+                elif (frame.shape[0], frame.shape[1]) != base_shape:
+                    frame = cv2.resize(frame, (base_shape[1], base_shape[0]), interpolation=cv2.INTER_AREA)
+
+                filename = f"good_{idx:03d}.jpg"
+                if not preserve_existing_frames:
+                    filepath = frames_dir / filename
+                    cv2.imwrite(str(filepath), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 94])
+                    saved_files.append(filename)
+                valid_frames.append(frame)
 
         if not valid_frames or base_shape is None:
             raise ValueError("Nenhum frame válido pôde ser salvo para calibração.")
@@ -595,25 +608,26 @@ class AnomalibDetector(BaseDetector):
         }
 
         # 6. Salva o banco de memória e os metadados de forma atômica
-        target_dir.mkdir(parents=True, exist_ok=True)
-        tmp_bank_path = target_dir / "memory_bank.tmp.npz"
-        tmp_meta_path = target_dir / "metadata.tmp.json"
-        np.savez_compressed(
-            str(tmp_bank_path),
-            memory_bank=coreset.cpu().numpy().astype(np.float32),
-            mean_dist=np.float32(mean_dist),
-            std_dist=np.float32(std_dist),
-            threshold=np.float32(adaptive_threshold),
-            macro_scale=np.float32(macro_scale),
-            dark_floor=np.float32(dark_floor),
-            dark_scale=np.float32(dark_scale),
-            input_size=np.array(adaptive_input_size, dtype=np.int32),
-            calibration_version=np.int32(self.CALIBRATION_VERSION),
-        )
-        tmp_bank_path.replace(memory_bank_path)
+        with self._io_lock:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            tmp_bank_path = target_dir / "memory_bank.tmp.npz"
+            tmp_meta_path = target_dir / "metadata.tmp.json"
+            np.savez_compressed(
+                str(tmp_bank_path),
+                memory_bank=coreset.cpu().numpy().astype(np.float32),
+                mean_dist=np.float32(mean_dist),
+                std_dist=np.float32(std_dist),
+                threshold=np.float32(adaptive_threshold),
+                macro_scale=np.float32(macro_scale),
+                dark_floor=np.float32(dark_floor),
+                dark_scale=np.float32(dark_scale),
+                input_size=np.array(adaptive_input_size, dtype=np.int32),
+                calibration_version=np.int32(self.CALIBRATION_VERSION),
+            )
+            tmp_bank_path.replace(memory_bank_path)
 
-        tmp_meta_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp_meta_path.replace(metadata_path)
+            tmp_meta_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp_meta_path.replace(metadata_path)
 
         with self._lock:
             self.memory_bank = coreset
@@ -649,94 +663,96 @@ class AnomalibDetector(BaseDetector):
         metadata_path = target_dir / "metadata.json"
         frames_dir = target_dir / "frames"
 
-        if not memory_bank_path.exists():
-            return False
-
-        try:
-            data = np.load(str(memory_bank_path))
-            bank_np = data["memory_bank"].astype(np.float32)
-            saved_version = int(data["calibration_version"]) if "calibration_version" in data else 1
-
-            # Se o banco salvo tiver dimensão ou versão de calibração antiga, recalibra a partir de frames/
-            if (
-                bank_np.ndim != 2
-                or bank_np.shape[1] != self.EMBEDDING_DIM
-                or saved_version != self.CALIBRATION_VERSION
-            ):
-                if frames_dir.exists():
-                    existing_imgs = [
-                        cv2.imread(str(p))
-                        for p in sorted(frames_dir.glob("good_*.jpg"))
-                    ]
-                    existing_imgs = [img for img in existing_imgs if img is not None]
-                    if existing_imgs:
-                        _log.info(
-                            "Recalibrando Memory Bank v%d -> v%d (K-Center + LOO + Macro-Stain + Micro-Dark) usando %d fotos salvas...",
-                            saved_version,
-                            self.CALIBRATION_VERSION,
-                            len(existing_imgs),
-                        )
-                        self.fit_from_frames(
-                            existing_imgs,
-                            save_dir=target_dir,
-                            preserve_existing_frames=True,
-                        )
-                        return True
+        with self._io_lock:
+            if not memory_bank_path.exists():
                 return False
 
-            mean_dist = float(data["mean_dist"])
-            std_dist = float(data["std_dist"])
-            threshold = float(data["threshold"])
-            macro_scale = float(data["macro_scale"]) if "macro_scale" in data else 0.0
-            dark_floor = float(data["dark_floor"]) if "dark_floor" in data else 0.0
-            dark_scale = float(data["dark_scale"]) if "dark_scale" in data else 0.0
-            if "input_size" in data and len(data["input_size"]) == 2:
-                loaded_input_size = (int(data["input_size"][0]), int(data["input_size"][1]))
-            else:
-                loaded_input_size = (256, 256)
+            try:
+                data = np.load(str(memory_bank_path))
+                bank_np = data["memory_bank"].astype(np.float32)
+                saved_version = int(data["calibration_version"]) if "calibration_version" in data else 1
 
-            meta = {}
-            if metadata_path.exists():
-                meta = json.loads(metadata_path.read_text(encoding="utf-8"))
+                # Se o banco salvo tiver dimensão ou versão de calibração antiga, recalibra a partir de frames/
+                if (
+                    bank_np.ndim != 2
+                    or bank_np.shape[1] != self.EMBEDDING_DIM
+                    or saved_version != self.CALIBRATION_VERSION
+                ):
+                    if frames_dir.exists():
+                        existing_imgs = [
+                            cv2.imread(str(p))
+                            for p in sorted(frames_dir.glob("good_*.jpg"))
+                        ]
+                        existing_imgs = [img for img in existing_imgs if img is not None]
+                        if existing_imgs:
+                            _log.info(
+                                "Recalibrando Memory Bank v%d -> v%d (K-Center + LOO + Macro-Stain + Micro-Dark) usando %d fotos salvas...",
+                                saved_version,
+                                self.CALIBRATION_VERSION,
+                                len(existing_imgs),
+                            )
+                            self.fit_from_frames(
+                                existing_imgs,
+                                save_dir=target_dir,
+                                preserve_existing_frames=True,
+                            )
+                            return True
+                    return False
 
-            with self._lock:
-                self.memory_bank = torch.from_numpy(bank_np).to(self.device)
-                self.input_size = loaded_input_size
-                self.mean_dist = mean_dist
-                self.std_dist = std_dist
-                self.threshold = threshold
-                self.macro_scale = macro_scale
-                self.dark_floor = dark_floor
-                self.dark_scale = dark_scale
-                self.last_effective_threshold = threshold
-                self.metadata = meta
+                mean_dist = float(data["mean_dist"])
+                std_dist = float(data["std_dist"])
+                threshold = float(data["threshold"])
+                macro_scale = float(data["macro_scale"]) if "macro_scale" in data else 0.0
+                dark_floor = float(data["dark_floor"]) if "dark_floor" in data else 0.0
+                dark_scale = float(data["dark_scale"]) if "dark_scale" in data else 0.0
+                if "input_size" in data and len(data["input_size"]) == 2:
+                    loaded_input_size = (int(data["input_size"][0]), int(data["input_size"][1]))
+                else:
+                    loaded_input_size = (256, 256)
 
-            _log.info(
-                "Padrão Anomalib v%d carregado (%d patches, input=%s, threshold=%.4f, macro_scale=%.2f, dark_floor=%.1f)",
-                saved_version,
-                bank_np.shape[0],
-                loaded_input_size,
-                threshold,
-                macro_scale,
-                dark_floor,
-            )
-            return True
-        except Exception as err:
-            _log.warning("Não foi possível carregar padrão Anomalib de %s: %s", memory_bank_path, err)
-            return False
+                meta = {}
+                if metadata_path.exists():
+                    meta = json.loads(metadata_path.read_text(encoding="utf-8"))
+
+                with self._lock:
+                    self.memory_bank = torch.from_numpy(bank_np).to(self.device)
+                    self.input_size = loaded_input_size
+                    self.mean_dist = mean_dist
+                    self.std_dist = std_dist
+                    self.threshold = threshold
+                    self.macro_scale = macro_scale
+                    self.dark_floor = dark_floor
+                    self.dark_scale = dark_scale
+                    self.last_effective_threshold = threshold
+                    self.metadata = meta
+
+                _log.info(
+                    "Padrão Anomalib v%d carregado (%d patches, input=%s, threshold=%.4f, macro_scale=%.2f, dark_floor=%.1f)",
+                    saved_version,
+                    bank_np.shape[0],
+                    loaded_input_size,
+                    threshold,
+                    macro_scale,
+                    dark_floor,
+                )
+                return True
+            except Exception as err:
+                _log.warning("Não foi possível carregar padrão Anomalib de %s: %s", memory_bank_path, err)
+                return False
 
     def clear_pattern(self) -> None:
         """Remove o padrão calibrado atual da memória e do disco."""
-        with self._lock:
-            self.memory_bank = None
-            self.macro_scale = 0.0
-            self.dark_floor = 0.0
-            self.dark_scale = 0.0
-            self.metadata = {}
-            self.last_max_score = 0.0
-            self.last_heatmap_bgr = None
-        if self.pattern_dir.exists():
-            shutil.rmtree(self.pattern_dir, ignore_errors=True)
+        with self._io_lock:
+            with self._lock:
+                self.memory_bank = None
+                self.macro_scale = 0.0
+                self.dark_floor = 0.0
+                self.dark_scale = 0.0
+                self.metadata = {}
+                self.last_max_score = 0.0
+                self.last_heatmap_bgr = None
+            if self.pattern_dir.exists():
+                shutil.rmtree(self.pattern_dir, ignore_errors=True)
 
     def get_status(self) -> dict:
         with self._lock:
@@ -839,7 +855,8 @@ class AnomalibDetector(BaseDetector):
         """
         t0 = time.perf_counter()
         if roi is None or roi.size == 0 or roi.ndim != 3 or roi.shape[0] < 16 or roi.shape[1] < 16:
-            self.last_inference_ms = 0.0
+            with self._lock:
+                self.last_inference_ms = 0.0
             return []
 
         with self._lock:
@@ -854,7 +871,8 @@ class AnomalibDetector(BaseDetector):
             input_size = self.input_size
 
         # Multiplicador fino de sensibilidade (ex: 0.86 = Rigoroso, 1.00 = Padrão, 1.16 = Flexível)
-        sensitivity_mult = float(config.get("anomalib_threshold_mult") or 1.0)
+        raw_mult = config.get("anomalib_threshold_mult")
+        sensitivity_mult = float(1.0 if raw_mult is None else raw_mult)
         sensitivity_mult = max(0.50, min(2.50, sensitivity_mult))
         effective_threshold = base_threshold * sensitivity_mult
         build_heatmap = bool(config.get("mostrar_heatmap", False))
@@ -970,5 +988,7 @@ class AnomalibDetector(BaseDetector):
         merge_gap_px = float(config.get("merge_gap_px", default_merge_gap))
         detections = self._merge_nearby_detections(detections, max_gap_px=merge_gap_px)
 
-        self.last_inference_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        inference_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        with self._lock:
+            self.last_inference_ms = inference_ms
         return detections
