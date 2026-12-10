@@ -1,385 +1,190 @@
-# 🧬 Fabric Analyzer Interface
+# Fabric Analyzer Interface
 
-**Plataforma web de análise colorimétrica de tecidos com controle operacional e gerencial.**
-
-> **⚠️ Em desenvolvimento** | Última revisão: 14 de maio de 2026
+**Plataforma web de análise colorimétrica e inspeção visual de tecidos com controle operacional, gerencial e integração CFTV/DVR.**
 
 ---
 
-## 📚 Documentação Principal
+## Visão Geral
 
-### 🔍 Comece aqui:
+O sistema combina uma interface web em **Next.js** com um backend em **Python/FastAPI** para captura de vídeo em tempo real (câmeras IP/RTSP, DVR Hikvision/Intelbras/ONVIF e DroidCam), calibração de luz ambiente, comparação colorimétrica ($\Delta E$) e detecção de defeitos em tecidos lisos (OpenCV) e estampados (Anomalib/PatchCore).
 
-1. **[EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md)** — Visão geral de 5 minutos
-   - Status do projeto (6/10)
-   - Problemas críticos
-   - Roadmap de execução
-   - **👉 Leia primeiro se for tomar decisões**
+### Principais Módulos
 
-2. **[IMPROVEMENTS.md](IMPROVEMENTS.md)** — Plano detalhado de correções
-   - 13 items críticos (P0, P1, P2)
-   - Código de exemplo completo
-   - Duração de cada task
-   - **👉 Leia para entender cada problema**
-
-3. **[IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md)** — Como implementar
-   - Passo-a-passo com exemplos
-   - Comandos terminais
-   - Checklist de validação
-   - **👉 Leia quando for codificar**
-
-4. **[AGENTS.md](AGENTS.md)** — Instruções para agents/automação
-   - Guia de desenvolvimento
-   - Convenções do projeto
+- **Painel do Operador (`/painel`)**: calibração de luz ambiente, área de análise, captura de cor de referência, tolerância $\Delta E$, análise em tempo real e relatório de inspeção com detalhamento de defeitos e snapshots.
+- **Painel do Gestor (`/gestor`)**: dashboard gerencial, histórico de análises/lotes, cadastro e gestão de funcionários, configuração de DVRs/câmeras e monitoramento CFTV em mosaico.
+- **Backend de Visão Computacional (`backend/`)**: streaming MJPEG, calibração colorimétrica, detector clássico (`detector.py`), detector para tecidos estampados (`anomalib_detector.py`), persistência de snapshots/configurações e adaptadores DVR.
 
 ---
 
-## 🚀 Quick Start
+## Stack Tecnológico
 
-### Pré-requisitos
-- Node.js 18+
-- Bun 1.0+ (ou npm/yarn)
-- Conta Supabase configurada
+| Camada | Tecnologia |
+|--------|------------|
+| **Frontend** | Next.js 15.3, React 18.3, TypeScript 5.8 |
+| **Estilização & UI** | Tailwind CSS 3.4, Radix UI / shadcn/ui, Lucide React |
+| **Estado & Dados** | TanStack Query 5.83, Zod, `pg` (PostgreSQL driver) |
+| **Backend** | Python, FastAPI 0.115.11, Uvicorn 0.34.0, Pydantic |
+| **Visão Computacional** | OpenCV (`opencv-python`), NumPy, PyTorch / Torchvision |
+| **Banco de Dados** | PostgreSQL 16 (`postgres:16-alpine`) |
+| **Testes & Qualidade** | Vitest 3.2, Testing Library, ESLint 9.32, Pytest 8+ |
+| **Infraestrutura** | Docker & Docker Compose |
 
-### Setup Local
+---
+
+## Estrutura do Projeto
+
+```text
+fabric-analyzer-interface/
+├── backend/                     # API FastAPI, streaming e visão computacional
+│   ├── routers/                 # Rotas (analysis, calibration, dvr, stream)
+│   ├── schemas/                 # Modelos Pydantic (color, common, detector, dvr)
+│   ├── dvr_adapters/            # Adaptadores (Hikvision, Intelbras, ONVIF, DroidCam, RTSP, Mock)
+│   ├── tests/                   # Testes automatizados com pytest
+│   ├── anomalib_detector.py     # Detecção de anomalias para tecidos estampados
+│   ├── detector.py              # Detecção clássica (OpenCV / colorimetria)
+│   ├── stream_manager.py        # Gerenciamento de stream de vídeo e captura
+│   ├── db.py                    # Persistência no PostgreSQL
+│   ├── runtime_state.py         # Estado compartilhado em memória
+│   ├── server.py                # Entrypoint FastAPI
+│   ├── requirements.txt         # Dependências Python
+│   └── Dockerfile
+├── frontend/                    # Aplicação Next.js (Operador + Gestor)
+│   ├── src/
+│   │   ├── app/                 # App Router (/painel, /gestor, etc.)
+│   │   ├── pages/api/           # API Routes Next.js (auth, analysis, gestor, users)
+│   │   ├── components/          # Componentes UI e relatório de inspeção
+│   │   ├── hooks/               # Hooks customizados (useAuth, useDashboardData, etc.)
+│   │   ├── lib/                 # Utilitários e configurações do sistema
+│   │   └── views/               # Views principais das telas
+│   ├── middleware.ts            # Proteção de rotas e controle de acesso (RBAC)
+│   ├── package.json
+│   └── Dockerfile
+├── database/
+│   ├── init.sql                 # Schema inicial do PostgreSQL
+│   └── migrations/              # Migrações SQL incrementais (e rollback em down/)
+├── docs/                        # Documentação técnica e relatórios do projeto
+│   ├── ARQUITETURA_VISAO_COMPUTACIONAL.md
+│   └── RELATORIO_EXECUCAO_ATUALIZADO.md
+├── docker-compose.yml           # Orquestração dos serviços (db, backend, frontend)
+└── .env.example                 # Template de variáveis de ambiente
+```
+
+---
+
+## Quick Start (Docker Compose)
+
+A forma recomendada de subir toda a stack (`db`, `backend` e `frontend`) é via Docker Compose:
 
 ```bash
-# 1. Clonar
+# 1. Clonar o repositório
 git clone <repo-url>
 cd fabric-analyzer-interface
 
-# 2. Instalar dependências
-bun install
+# 2. Configurar variáveis de ambiente
+cp .env.example .env
+# Edite o .env com as credenciais da câmera/DVR e SESSION_SECRET
 
-# 3. Configurar .env
-cp .env.example .env.local
-# Editar com sua Supabase URL e keys
-
-# 4. Executar migrations
-bunx supabase migration up
-
-# 5. Rodar dev server
-bun run dev
-
-# 6. Abrir http://localhost:3000
+# 3. Subir os containers
+docker compose up -d --build
 ```
+
+Serviços expostos por padrão:
+- **Frontend**: `http://localhost:3000`
+- **Backend (FastAPI)**: `http://localhost:8090` (healthcheck em `/health`)
+- **PostgreSQL**: porta `5433` no host (`5432` na rede interna `app-network`)
 
 ---
 
-## 📋 Scripts Disponíveis
+## Desenvolvimento Local (sem Docker para app)
+
+Você pode manter apenas o banco no Docker (`docker compose up -d db`) e rodar backend e frontend localmente.
+
+### Backend (Python)
 
 ```bash
-bun run dev          # Dev server (port 3000)
-bun run build        # Build produção
-bun run start        # Rodar build
-bun run lint         # ESLint
-bun run test         # Vitest run
-bun run test:watch   # Vitest watch mode
-
-# Supabase
-bunx supabase migration up      # Executar migrations
-bunx supabase db push          # Push schema remoto
-
-# Câmera (Python)
-bun run camera:install         # Install deps
-bun run camera:proxy           # Rodar proxy (port 8090)
+cd backend
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn server:app --host 0.0.0.0 --port 8090 --reload
 ```
 
----
+### Frontend (Next.js)
 
-## 📁 Estrutura do Projeto
-
-```
-fabric-analyzer-interface/
-├── src/
-│   ├── app/                    # Next.js 15 App Router (rotas)
-│   │   ├── layout.tsx          # Root layout com Providers
-│   │   ├── page.tsx            # Login
-│   │   ├── painel/page.tsx      # Painel Operador
-│   │   ├── gestor/page.tsx      # Painel Gestor
-│   │   └── calibrar-luz/        # Calibração de luz
-│   ├── components/             # React components
-│   │   ├── ui/                 # shadcn/ui components
-│   │   ├── auth/               # Auth components
-│   │   └── ...
-│   ├── hooks/                  # Custom React hooks
-│   │   ├── useAuth.tsx         # Auth context + hook
-│   │   ├── useOperatorSystemConfig.ts
-│   │   ├── useCameraPreview.ts
-│   │   └── useDashboardData.ts
-│   ├── lib/                    # Utilities
-│   │   ├── systemConfig.ts     # Sistema de configuração
-│   │   ├── utils.ts            # cn() helper
-│   │   └── ...
-│   ├── integrations/
-│   │   └── supabase/           # Supabase client + types
-│   ├── test/                   # Testes Vitest
-│   └── index.css               # Tailwind
-├── backend/                    # Python FastAPI + OpenCV + Anomalib
-├── database/                   # Migrações SQL e scripts init.sql
-├── frontend/                   # Aplicação Next.js (Painel do Operador e Gestor)
-├── public/                     # Static assets
-├── IMPROVEMENTS.md             # ⭐ Plano de correções
-├── IMPLEMENTATION_CHECKLIST.md # ⭐ Como implementar
-├── EXECUTIVE_SUMMARY.md        # ⭐ Resumo executivo
-├── AGENTS.md                   # Instruções agents
-├── .env.example                # Template env vars
-├── tsconfig.json               # TypeScript config
-├── eslint.config.js            # ESLint rules
-├── tailwind.config.ts          # Tailwind config
-├── vitest.config.ts            # Vitest config
-└── next.config.js              # Next.js config
-```
-
----
-
-## 🔐 Autenticação & Roles
-
-### Tipos de Usuário
-- **Operador**: Acesso a `/painel` — faz análises
-- **Gestor**: Acesso a `/gestor` — vê dados de todos
-
-### Session Management
-- **Timeout**: 15 minutos de inatividade
-- **Storage**: Supabase Auth (localStorage)
-- **RLS**: Habilitado (veja [IMPROVEMENTS.md#p0-3](IMPROVEMENTS.md#p0-3-supabase-rls))
-
-### Fluxo de Login
-```
-Usuário digita email/senha
-  ↓
-Supabase Auth valida
-  ↓
-Session salva (localStorage)
-  ↓
-useAuth busca role em user_roles
-  ↓
-ProtectedRoute redireciona ao painel correto
-```
-
----
-
-## 💾 Database
-
-### Tabelas Principais
-- **profiles** — Informações de usuário
-- **user_roles** — Role (operador/gestor)
-- **operator_configurations** — Config por operador
-- **analyses** — Registros de análise de tecido
-- **tissue_batches** — Lotes de tecido analisados
-
-### RLS (Row-Level Security)
-- ✅ Ativado em todas tabelas
-- ✅ Operadores veem apenas suas análises
-- ✅ Gestores veem dados de todos
-- Para detalhes, ver [IMPROVEMENTS.md#p0-3](IMPROVEMENTS.md#p0-3-supabase-rls)
-
----
-
-## 🛠️ Stack Tecnológico
-
-| Camada | Tecnologia | Versão |
-|--------|-----------|--------|
-| **Framework** | Next.js | 15.3 |
-| **UI** | React | 18.3 |
-| **Linguagem** | TypeScript | 5.8 |
-| **Styling** | Tailwind CSS | 3.4 |
-| **Componentes** | shadcn/ui | Latest |
-| **State Management** | TanStack Query | 5.83 |
-| **Backend** | Supabase | Latest |
-| **Auth** | Supabase Auth | JWT |
-| **Database** | PostgreSQL | 14.5 |
-| **Testes** | Vitest | 3.2 |
-| **Linter** | ESLint | 9.32 |
-| **Package Manager** | Bun | 1.0+ |
-
----
-
-## 🚀 Deployment
-
-### Desenvolvimento
 ```bash
-bun run dev
-# Acessar http://localhost:3000
+cd frontend
+npm install   # ou bun install
+npm run dev   # porta 3000
 ```
 
-### Staging/Produção
+### Scripts disponíveis no `frontend/package.json`
+
 ```bash
-bun run build
-npm start
-```
-
-### Variáveis de Ambiente
-Criar `.env.local` com (veja `.env.example`):
-```
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
-NEXT_PUBLIC_CAMERA_PROXY_URL=
-```
-
-### CI/CD Recomendado
-```yaml
-# .github/workflows/build.yml
-on: [push, pull_request]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - run: npm install
-      - run: npm run lint
-      - run: npm run build
-      - run: npm run test
+npm run dev            # Servidor de desenvolvimento (porta 3000)
+npm run build          # Build de produção Next.js
+npm run start          # Inicia build de produção
+npm run lint           # ESLint
+npm run test           # Executa testes Vitest
+npm run test:watch     # Vitest em modo watch
+npm run camera:install # Instala dependências Python do backend
+npm run camera:proxy   # Sobe o backend FastAPI na porta 8090
 ```
 
 ---
 
-## 📊 Status do Projeto
+## Banco de Dados
 
-### Saúde Geral: 6/10 ⚠️
+O schema e as migrações ficam em `database/` e são inicializados automaticamente pelo container `db` na primeira execução via `/docker-entrypoint-initdb.d`.
 
-| Aspecto | Score | Status |
-|---------|-------|--------|
-| Arquitetura | 7/10 | ✅ Bom |
-| Segurança | 7/10 | ⚠️ Precisa RLS |
-| Testes | 2/10 | 🔴 **CRÍTICO** |
-| Performance | 6/10 | ⚠️ Otimizável |
-| Documentação | 4/10 | ⚠️ Incompleta |
-| Type Safety | 5/10 | ⚠️ Strict=false |
-
-### Problemas Críticos (P0)
-- [ ] TypeScript strict mode — [IMPROVEMENTS.md#p0-1](IMPROVEMENTS.md#p0-1-typescript-strict-mode)
-- [ ] ESLint strict — [IMPROVEMENTS.md#p0-2](IMPROVEMENTS.md#p0-2-eslint-strict)
-- [ ] RLS no Supabase — [IMPROVEMENTS.md#p0-3](IMPROVEMENTS.md#p0-3-supabase-rls)
-- [ ] Remove Pages Router — [IMPROVEMENTS.md#p0-4](IMPROVEMENTS.md#p0-4-remove-pages-router)
-
-**Recomendação**: Resolver antes de produção. Tempo estimado: ~30 horas. Ver [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) para roadmap.
+Tabelas principais em `database/init.sql`:
+- `users`, `profiles`, `user_roles`: usuários, perfis e papéis (`operador` / `gestor`).
+- `operator_configurations`: parâmetros de área, luz ambiente, cor de referência, tolerância $\Delta E$ e câmera ativa por operador.
+- `analysis_records`: histórico de análises, lotes, métricas colorimétricas, contagem/detalhamento de defeitos e snapshots.
+- `dvr_devices`, `camera_devices`, `stream_events`: dispositivos DVR/CFTV, câmeras e eventos de stream.
+- `system_runtime_settings`: configurações globais em tempo de execução.
 
 ---
 
-## 🧪 Testes
+## Testes
 
-### Executar Testes
+### Frontend (Vitest)
+
 ```bash
-npm run test              # Uma vez
-npm run test:watch       # Watch mode
-npm run test -- --ui     # UI mode
+cd frontend
+npm run test
+npm run lint
+npm run build
 ```
 
-### Cobertura
-```bash
-npm run test -- --coverage
-```
+### Backend (Pytest)
 
-### Arquivo de Setup
-- `src/test/setup.ts` — Configuração Vitest + DOM mocks
+```bash
+cd backend
+pytest
+```
 
 ---
 
-## 🐛 Debugging
+## Variáveis de Ambiente
 
-### Dev Tools
-```bash
-# Enable React DevTools
-npm run dev
+Veja o arquivo [.env.example](.env.example) na raiz para todas as variáveis suportadas:
 
-# Abrir DevTools (F12)
-# - React tab
-# - Network tab (Supabase requests)
-# - Console (erros/warnings)
-```
-
-### Logs Úteis
-```typescript
-// useAuth.tsx — vê retry logic
-console.log("[Auth] Fetching role...");
-
-// useCameraPreview.ts — vê health checks
-console.log("[Camera] Attempting connection...");
-```
-
-### Troubleshooting
-| Problema | Solução |
-|----------|---------|
-| Camera offline | Rodar `bun run camera:proxy` |
-| Supabase timeout | Verificar conexão de internet |
-| Build errors | Deletar `.next/` e rebuild |
-| ESLint errors | Rodar `npm run lint -- --fix` |
+- **Banco**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `DB_HOST`, `DB_PORT`, `DATABASE_URL`
+- **Backend / Câmera**: `BACKEND_PORT`, `CAMERA_IP`, `CAMERA_RTSP_PORT`, `CAMERA_USER`, `CAMERA_PASSWORD`, `CAMERA_CHANNEL`, `OUTPUT_FPS`, `JPEG_QUALITY`, `CONNECT_TIMEOUT_SECONDS`
+- **Frontend**: `FRONTEND_PORT`, `NODE_ENV`, `SESSION_SECRET`, `BACKEND_API_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_CAMERA_PROXY_URL`
 
 ---
 
-## 📖 Recursos Adicionais
+## Documentação Adicional
 
-### Documentação Externa
-- [Next.js 15 Docs](https://nextjs.org/docs)
-- [Supabase Auth](https://supabase.com/docs/guides/auth)
-- [Tailwind CSS](https://tailwindcss.com/docs)
-- [shadcn/ui](https://ui.shadcn.com)
-- [TanStack Query](https://tanstack.com/query/latest)
-
-### Guias Internos
-- [AGENTS.md](AGENTS.md) — Instruções para agentes
-- [IMPROVEMENTS.md](IMPROVEMENTS.md) — Plano de correções (IMPORTANTE!)
-- [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md) — Como implementar
+- [backend/README.md](backend/README.md) — detalhes específicos do backend Python
+- [docs/ARQUITETURA_VISAO_COMPUTACIONAL.md](docs/ARQUITETURA_VISAO_COMPUTACIONAL.md) — arquitetura de visão computacional
+- [docs/RELATORIO_EXECUCAO_ATUALIZADO.md](docs/RELATORIO_EXECUCAO_ATUALIZADO.md) — relatório atualizado de execução
 
 ---
 
-## 👥 Contribuindo
+## Convenções de Contribuição
 
-### Antes de fazer commit
-```bash
-npm run lint -- --fix    # Auto-fix linting
-npm run test             # Rodar testes
-npm run build            # Validar build
-```
-
-### Criando PR
-1. Branch: `feat/feature-name` ou `fix/bug-name`
-2. Escrever descrição clara
-3. Referência a issues/tasks
-4. Aguardar code review
-
-### Convenções
-- **Commits**: `feat:`, `fix:`, `chore:`, `docs:`, `style:`, `refactor:`, `test:`
 - **Branches**: `feat/nome`, `fix/nome`, `chore/nome`
-- **Components**: PascalCase (`UserCard.tsx`)
-- **Hooks**: camelCase com `use` prefix (`useUserData.ts`)
-- **Utilities**: camelCase (`formatDate.ts`)
-
----
-
-## 📞 Suporte
-
-### Dúvidas?
-1. Revisar [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md)
-2. Procurar em [IMPROVEMENTS.md](IMPROVEMENTS.md)
-3. Consultar [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md)
-4. Procurar no Google (com contexto)
-5. Pedir code review em PR
-
----
-
-## 📄 Licença
-
-[Adicionar licença aqui se houver]
-
----
-
-## 🎯 Próximos Passos
-
-**Para novos desenvolvedores**:
-1. Ler este README (✓ feito!)
-2. Ler [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) (5 min)
-3. Rodar `bun run dev` (verificar setup)
-4. Revisar [IMPROVEMENTS.md](IMPROVEMENTS.md) (plano de ação)
-
-**Para líderes técnicos**:
-1. Revisar [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md) (status)
-2. Planejar sprints usando [IMPROVEMENTS.md](IMPROVEMENTS.md)
-3. Atribuir tasks de [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md#-roadmap-recomendado)
-
----
-
-**Última atualização**: 14 de maio de 2026  
-**Status**: 🟡 Em desenvolvimento | Aguardando correções P0  
-**Documentação**: ✅ Completa
+- **Commits**: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`
+- Antes de abrir PR, valide `npm run lint`, `npm run test`, `npm run build` em `frontend/` e `pytest` em `backend/`.
