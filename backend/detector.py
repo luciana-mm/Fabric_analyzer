@@ -571,7 +571,8 @@ class ColorDetector(BaseDetector):
                     limiar_cor_ab=limiar_cor_ab,
                 )
             )
-            mask = cv2.bitwise_or(mask_intensidade, mask_cor)
+            mask_mista = ((diff_int >= 14) & (diff_cor >= 4)).astype(np.uint8) * np.uint8(255)
+            mask = cv2.bitwise_or(cv2.bitwise_or(mask_intensidade, mask_cor), mask_mista)
         else:
             diff_cor = np.zeros_like(gray_roi)
             mask = mask_intensidade
