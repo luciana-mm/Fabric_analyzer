@@ -523,8 +523,10 @@ class ColorDetector(BaseDetector):
             label = "tonalidade" if cor_peak > int_peak * 1.15 else "mancha"
         elif proporcao >= 2.2:
             label = "fio_puxado"
-        elif cor_peak >= limiar_cor * 1.15 or (
-            area >= 350 and int_peak >= 22.0 and cor_peak >= limiar_cor * 0.75
+        elif (
+            cor_peak >= limiar_cor * 1.15
+            or (area >= 120 and cor_peak >= limiar_cor * 0.8)
+            or (area >= 350 and int_peak >= 22.0 and cor_peak >= limiar_cor * 0.75)
         ):
             label = "mancha"
         else:
